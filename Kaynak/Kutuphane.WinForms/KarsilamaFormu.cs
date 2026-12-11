@@ -165,6 +165,13 @@ public partial class KarsilamaFormu : Form
         }
     }
 
+    // Kilidin bitmesine kalan süreyi okunur biçimde verir. Saniyeler yukarı yuvarlanır.
+    private static string KalanSure(DateTimeOffset kilitSonu)
+    {
+        int saniye = Math.Max(1, (int)Math.Ceiling((kilitSonu - DateTimeOffset.UtcNow).TotalSeconds));
+        return saniye < 60 ? $"{saniye} saniye" : $"{(int)Math.Ceiling(saniye / 60.0)} dakika";
+    }
+
     // Kimlik doğrulaması hesabın sahibini belirler. Rol kontrolü hangi ekranın açılacağını belirler.
     private void Submit_Click(object? sender, EventArgs e)
     {
@@ -197,7 +204,9 @@ public partial class KarsilamaFormu : Form
             parolaGozu.Gizle();
             if (uye is null)
             {
-                status.Text = hesaplar.GirisBeklemede ? "Çok fazla deneme. 30 saniye bekle." : GecersizGirisMesaji;
+                status.Text = hesaplar.HesapKilitSonu is { } kilitSonu
+                    ? $"Bu hesap için çok fazla hatalı deneme yapıldı. {KalanSure(kilitSonu)} sonra tekrar dene."
+                    : hesaplar.GirisBeklemede ? "Çok fazla deneme. 30 saniye bekle." : GecersizGirisMesaji;
                 passwordInput.Focus();
                 return;
             }

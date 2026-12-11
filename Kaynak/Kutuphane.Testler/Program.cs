@@ -250,6 +250,61 @@ try
     Dogrula(gecikmeDeposu.KopyaDurumunuDegistir(gecikmeKopyalari[0].Id, false, "Pasif", null, gorevli.Id) &&
         gecikmeDeposu.OduncVer(gecikenUye.Id, gecikmeKopyalari[0].Id, bugun.AddDays(8), bugun.AddDays(15), gorevli.Id) == OduncSonucu.KopyaPasif,
         "Pasif kopya nedeni bildirilir");
+
+    // Hesap kilidi ayrı veritabanında ve sahte saatle denenir. Yeni UyeHesaplari nesnesi programın yeniden açılmasını temsil eder.
+    string kilitDosyasi = Path.Combine(klasor, "kilit.db");
+    var kilitUyeDeposu = new SqliteUyeDeposu(kilitDosyasi, havuzla: false);
+    var kilitKutuphanesi = new SqliteKutuphaneDeposu(kilitDosyasi, havuzla: false);
+    var saat = new TestSaati(new DateTimeOffset(2026, 12, 6, 10, 0, 0, TimeSpan.Zero));
+    UyeHesaplari YeniOturum() => new(kilitUyeDeposu, saat);
+    var kurulum = YeniOturum();
+    Uye KilitUyesi(string ad)
+    {
+        var kayit = new UyeKaydi("Test " + ad, ad, ad + "@example.test", "05000000000", new DateOnly(2000, 1, 1), null);
+        Dogrula(kurulum.Kaydet(kayit, ilkParola, ilkParola) is null, "Kilit testi üyesi kaydedildi");
+        return kurulum.GirisYap(ad, ilkParola) ?? throw new InvalidOperationException("Test hesabı açılmadı.");
+    }
+    var kilitYoneticisi = KilitUyesi("yonetici");
+    var kilitlenen = KilitUyesi("kilitli");
+    KilitUyesi("diger");
+    Dogrula(kilitKutuphanesi.IlkGorevliyiAta(kilitYoneticisi.Id), "Kilit testi yöneticisi");
+
+    var oturum = YeniOturum();
+    for (int i = 1; i < UyeHesaplari.KilitDenemeSayisi; i++)
+        Dogrula(oturum.GirisYap("kilitli", "YanlisParola1") is null && oturum.HesapKilitSonu is null, "Kilit öncesi hatalı deneme");
+    Dogrula(oturum.GirisYap("kilitli", "YanlisParola1") is null &&
+        oturum.HesapKilitSonu == saat.Simdi.AddSeconds(30), "Beşinci hatalı denemede hesap 30 saniye kilitlenir");
+    oturum = YeniOturum();
+    Dogrula(oturum.GirisYap("kilitli", ilkParola) is null && oturum.HesapKilitSonu is not null,
+        "Kilit program yeniden açılınca sürer, doğru parola da reddedilir");
+    Dogrula(oturum.GirisYap("diger", ilkParola) is not null, "Başka hesap kilitten etkilenmez");
+    saat.Simdi = saat.Simdi.AddSeconds(31);
+    Dogrula(oturum.GirisYap("kilitli", ilkParola)?.Id == kilitlenen.Id, "Kilit süresi bitince giriş yapılır");
+
+    oturum = YeniOturum();
+    for (int i = 0; i < UyeHesaplari.KilitDenemeSayisi; i++)
+        oturum.GirisYap("kilitli", "YanlisParola1");
+    Dogrula(oturum.HesapKilitSonu == saat.Simdi.AddSeconds(30), "Başarılı giriş sayacı sıfırlar");
+    saat.Simdi = saat.Simdi.AddSeconds(31);
+    for (int i = 0; i < UyeHesaplari.KilitDenemeSayisi; i++)
+        oturum.GirisYap("kilitli", "YanlisParola1");
+    Dogrula(oturum.HesapKilitSonu == saat.Simdi.AddMinutes(1), "İkinci kilit iki kat sürer");
+
+    Dogrula(kurulum.ParolaSifirla(kilitYoneticisi.Id, kilitlenen.Id, yeniParola, yeniParola) is null &&
+        YeniOturum().GirisYap("kilitli", yeniParola)?.Id == kilitlenen.Id, "Parola sıfırlanınca kilit kalkar");
+
+    oturum = YeniOturum();
+    for (int i = 0; i < UyeHesaplari.KilitDenemeSayisi; i++)
+        oturum.GirisYap("olmayan-hesap", "YanlisParola1");
+    Dogrula(oturum.HesapKilitSonu is not null, "Olmayan kullanıcı adı da aynı şekilde kilitlenir");
+
+    oturum = YeniOturum();
+    for (int i = 1; i < UyeHesaplari.KilitDenemeSayisi; i++)
+        oturum.GirisYap("diger", "YanlisParola1");
+    saat.Simdi = saat.Simdi.AddDays(2);
+    oturum = YeniOturum();
+    Dogrula(oturum.GirisYap("diger", "YanlisParola1") is null && oturum.HesapKilitSonu is null,
+        "Bir günden eski hatalı denemeler sayılmaz");
 }
 finally
 {
@@ -261,4 +316,11 @@ static void Dogrula(bool sonuc, string mesaj)
     if (!sonuc)
         throw new InvalidOperationException(mesaj);
     Console.WriteLine("OK  " + mesaj);
+}
+
+// Testlerde zamanı elle ilerletmek için kullanılan saat.
+sealed class TestSaati(DateTimeOffset baslangic) : TimeProvider
+{
+    public DateTimeOffset Simdi { get; set; } = baslangic;
+    public override DateTimeOffset GetUtcNow() => Simdi;
 }

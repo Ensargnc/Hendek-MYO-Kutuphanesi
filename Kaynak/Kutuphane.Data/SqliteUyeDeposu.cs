@@ -47,6 +47,16 @@ public sealed class SqliteUyeDeposu : IUyeDeposu
                 KayitTarihi TEXT,
                 SonGiris TEXT
             );
+            CREATE TABLE IF NOT EXISTS GirisDenemeleri (
+                KullaniciAnahtari TEXT PRIMARY KEY,
+                HataSayisi INTEGER NOT NULL CHECK (HataSayisi > 0),
+                SonDeneme TEXT NOT NULL,
+                KilitSonu TEXT
+            );
+            CREATE TRIGGER IF NOT EXISTS GirisKilidiniParolaylaKaldir AFTER UPDATE OF ParolaOzeti ON Uyeler
+            BEGIN
+                DELETE FROM GirisDenemeleri WHERE KullaniciAnahtari = NEW.KullaniciAnahtari;
+            END;
             """;
         sorgu.ExecuteNonQuery();
     }
@@ -208,6 +218,62 @@ public sealed class SqliteUyeDeposu : IUyeDeposu
         UPDATE Uyeler SET Tuz=$tuz, ParolaOzeti=$ozet, TurSayisi=$tur WHERE Id = (
             SELECT y.UyeId FROM YoneticiKurtarma y JOIN GorevliHesabi g ON g.UyeId=y.UyeId WHERE y.KodOzeti=$kod);
         """, ("$kod", kodOzeti), ("$tuz", tuz), ("$ozet", ozet), ("$tur", tur));
+
+    public DateTimeOffset? GirisKilitSonu(string kullaniciAnahtari)
+    {
+        using var baglanti = new SqliteConnection(baglantiMetni);
+        baglanti.Open();
+        using var sorgu = baglanti.CreateCommand();
+        sorgu.CommandText = "SELECT KilitSonu FROM GirisDenemeleri WHERE KullaniciAnahtari = $anahtar;";
+        sorgu.Parameters.AddWithValue("$anahtar", kullaniciAnahtari);
+        return sorgu.ExecuteScalar() is string metin
+            ? DateTimeOffset.ParseExact(metin, "O", CultureInfo.InvariantCulture)
+            : null;
+    }
+
+    // Sayaç tek yazımda artırılır. Eşikten eski deneme varsa sayaç 1'den yeniden başlar.
+    // Zamanlar UTC ve aynı biçimde yazıldığı için metin karşılaştırması tarih sırasını verir.
+    public int HataliGirisKaydet(string kullaniciAnahtari, DateTimeOffset zaman, DateTimeOffset sifirlamaEsigi)
+    {
+        using var baglanti = new SqliteConnection(baglantiMetni);
+        baglanti.Open();
+        using var sorgu = baglanti.CreateCommand();
+        sorgu.CommandText = """
+            INSERT INTO GirisDenemeleri (KullaniciAnahtari, HataSayisi, SonDeneme) VALUES ($anahtar, 1, $zaman)
+            ON CONFLICT(KullaniciAnahtari) DO UPDATE SET
+                HataSayisi = CASE WHEN SonDeneme < $esik THEN 1 ELSE HataSayisi + 1 END,
+                SonDeneme = excluded.SonDeneme
+            RETURNING HataSayisi;
+            """;
+        sorgu.Parameters.AddWithValue("$anahtar", kullaniciAnahtari);
+        sorgu.Parameters.AddWithValue("$zaman", Utc(zaman));
+        sorgu.Parameters.AddWithValue("$esik", Utc(sifirlamaEsigi));
+        return Convert.ToInt32(sorgu.ExecuteScalar());
+    }
+
+    public void GirisKilitle(string kullaniciAnahtari, DateTimeOffset kilitSonu)
+    {
+        using var baglanti = new SqliteConnection(baglantiMetni);
+        baglanti.Open();
+        using var sorgu = baglanti.CreateCommand();
+        sorgu.CommandText = "UPDATE GirisDenemeleri SET KilitSonu = $son WHERE KullaniciAnahtari = $anahtar;";
+        sorgu.Parameters.AddWithValue("$anahtar", kullaniciAnahtari);
+        sorgu.Parameters.AddWithValue("$son", Utc(kilitSonu));
+        sorgu.ExecuteNonQuery();
+    }
+
+    public void GirisDenemeleriniSil(string kullaniciAnahtari)
+    {
+        using var baglanti = new SqliteConnection(baglantiMetni);
+        baglanti.Open();
+        using var sorgu = baglanti.CreateCommand();
+        sorgu.CommandText = "DELETE FROM GirisDenemeleri WHERE KullaniciAnahtari = $anahtar;";
+        sorgu.Parameters.AddWithValue("$anahtar", kullaniciAnahtari);
+        sorgu.ExecuteNonQuery();
+    }
+
+    private static string Utc(DateTimeOffset zaman) =>
+        zaman.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture);
 
     private bool KimlikYaz(string sql, params (string Ad, object Deger)[] parametreler)
     {

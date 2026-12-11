@@ -29,16 +29,33 @@ public interface IUyeDeposu
     bool KendiParolasiniGuncelle(int uyeId, byte[] oncekiOzet, byte[] tuz, byte[] ozet, int tur);
     bool KurtarmaKoduKaydet(int uyeId, byte[] parolaOzeti, byte[] kodOzeti);
     bool KurtarmaKodunuKullan(byte[] kodOzeti, byte[] tuz, byte[] ozet, int tur);
+
+    // Hatalı giriş sayacı kullanıcı adı anahtarına göre tutulur. Olmayan kullanıcı adları da sayılır.
+    DateTimeOffset? GirisKilitSonu(string kullaniciAnahtari);
+    int HataliGirisKaydet(string kullaniciAnahtari, DateTimeOffset zaman, DateTimeOffset sifirlamaEsigi);
+    void GirisKilitle(string kullaniciAnahtari, DateTimeOffset kilitSonu);
+    void GirisDenemeleriniSil(string kullaniciAnahtari);
 }
 
 // Sınıf public olduğu için WinForms projeden erişebilir. sealed alt sınıf yazılmasını engeller. Parantezdeki depo, birincil kurucuyla verilir.
-public sealed class UyeHesaplari(IUyeDeposu depo)
+// Saat verilmezse sistem saati kullanılır. Testler kilit sürelerini beklemeden denemek için kendi saatini verir.
+public sealed class UyeHesaplari(IUyeDeposu depo, TimeProvider? saat = null)
 {
     private const int TurSayisi = 600_000;
+    // Bu sayıda ardışık hatalı denemede hesap kilitlenir. Her yeni kilit bir öncekinin iki katı sürer.
+    public const int KilitDenemeSayisi = 5;
+    private static readonly TimeSpan IlkKilitSuresi = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan EnUzunKilitSuresi = TimeSpan.FromMinutes(15);
+    // Son hatalı denemeden bu kadar süre geçtiyse sayaç baştan başlar.
+    private static readonly TimeSpan SayacSifirlamaSuresi = TimeSpan.FromHours(24);
     private static readonly byte[] SahteTuz = RandomNumberGenerator.GetBytes(16);
+    private readonly TimeProvider saat = saat ?? TimeProvider.System;
     private int hataliDeneme;
     private DateTimeOffset beklemeSonu;
-    public bool GirisBeklemede => DateTimeOffset.UtcNow < beklemeSonu;
+    // Program içindeki genel bekleme, farklı kullanıcı adlarının art arda denenmesini yavaşlatır.
+    public bool GirisBeklemede => saat.GetUtcNow() < beklemeSonu;
+    // Son başarısız giriş hesap kilidine takıldıysa kilidin bitiş zamanı. Ekran kalan süreyi buradan gösterir.
+    public DateTimeOffset? HesapKilitSonu { get; private set; }
 
     // Mevcut parola doğrulanır. Eski özet, arada yapılan başka bir değişikliğin üzerine yazmayı engeller.
     public string? ParolaDegistir(Uye uye, string mevcut, string parola, string onay)
@@ -175,22 +192,49 @@ public sealed class UyeHesaplari(IUyeDeposu depo)
 
     public Uye? GirisYap(string kullaniciAdi, string parola, out bool hesapBulundu)
     {
-        UyeKimlikBilgisi? kayit = depo.Bul(Anahtar(kullaniciAdi));
+        string anahtar = Anahtar(kullaniciAdi);
+        UyeKimlikBilgisi? kayit = depo.Bul(anahtar);
         hesapBulundu = kayit is not null;
+        HesapKilitSonu = null;
         if (GirisBeklemede)
             return null;
+
+        DateTimeOffset simdi = saat.GetUtcNow();
+        // Kilitli hesapta parola denetlenmez ve deneme sayılmaz. Kilit sürerken doğru parola da reddedilir.
+        if (depo.GirisKilitSonu(anahtar) is { } kilitSonu && kilitSonu > simdi)
+        {
+            HesapKilitSonu = kilitSonu;
+            return null;
+        }
 
         if (ParolaUygun(parola, kayit))
         {
             hataliDeneme = 0;
+            depo.GirisDenemeleriniSil(anahtar);
             return kayit!.Uye;
         }
-        if (++hataliDeneme >= 5)
+
+        int hesapHatasi = depo.HataliGirisKaydet(anahtar, simdi, simdi - SayacSifirlamaSuresi);
+        if (hesapHatasi % KilitDenemeSayisi == 0)
+        {
+            HesapKilitSonu = simdi + KilitSuresi(hesapHatasi / KilitDenemeSayisi);
+            depo.GirisKilitle(anahtar, HesapKilitSonu.Value);
+        }
+
+        if (++hataliDeneme >= KilitDenemeSayisi)
         {
             hataliDeneme = 0;
-            beklemeSonu = DateTimeOffset.UtcNow.AddSeconds(30);
+            beklemeSonu = simdi + IlkKilitSuresi;
         }
         return null;
+    }
+
+    // 1. kilit 30 sn, 2. kilit 1 dk, 3. kilit 2 dk... en fazla 15 dk.
+    private static TimeSpan KilitSuresi(int kilitSirasi)
+    {
+        int katsayi = 1 << Math.Min(kilitSirasi - 1, 10);
+        TimeSpan sure = IlkKilitSuresi * katsayi;
+        return sure < EnUzunKilitSuresi ? sure : EnUzunKilitSuresi;
     }
 
     // Hesap bulunmasa da parola özeti hesaplanır. Bu, hesap varlığından kaynaklanan süre farkını azaltır.
@@ -201,7 +245,7 @@ public sealed class UyeHesaplari(IUyeDeposu depo)
         return kayit is not null && CryptographicOperations.FixedTimeEquals(ozet, kayit.ParolaOzeti);
     }
 
-    public void SonGirisiKaydet(Uye uye) => depo.SonGirisiKaydet(uye.Id, DateTimeOffset.UtcNow);
+    public void SonGirisiKaydet(Uye uye) => depo.SonGirisiKaydet(uye.Id, saat.GetUtcNow());
 
     private static string Anahtar(string kullaniciAdi) =>
         kullaniciAdi.Trim().Normalize(NormalizationForm.FormC).ToUpperInvariant();
