@@ -1,0 +1,13 @@
+{
+  "profiles": {
+    "Hendek MYO Kütüphanesi": {
+      "commandName": "Project",
+      "hotReloadEnabled": false
+    },
+    "İlk Yönetici Kurulumu": {
+      "commandName": "Project",
+      "commandLineArgs": "--gorevli-kur",
+      "hotReloadEnabled": false
+    }
+  }
+}

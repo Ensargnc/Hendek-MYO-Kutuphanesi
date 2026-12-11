@@ -1,0 +1,11 @@
+[
+  {
+    "Name": "Hendek MYO Kütüphanesi (EXE gibi aç)",
+    "Projects": [
+      {
+        "Path": "Kutuphane.WinForms\\Kutuphane.WinForms.csproj",
+        "Action": "StartWithoutDebugging"
+      }
+    ]
+  }
+]

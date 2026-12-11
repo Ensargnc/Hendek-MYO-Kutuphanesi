@@ -1,0 +1,49 @@
+# Hendek MYO Kütüphanesi
+
+Hendek MYO Kütüphanesi, Windows Forms ve SQLite ile hazırlanmış bir kütüphane otomasyonudur. Üye kataloğu, ödünç ve iade, rezervasyon, aylık raporlar ve yönetim işlemleri içerir.
+
+## Çalıştırma
+
+- Kaynak kodu geliştirmek için `Kutuphane.WinForms.slnx` çözümünü Visual Studio'da aç. Windows masaüstü geliştirme iş yükü ve .NET 10 SDK gerekir.
+- Windows x64 için bağımsız çıktıyı almak için `dotnet publish Kutuphane.WinForms -c Release -r win-x64 --self-contained true` komutunu kullan.
+- Uygulama varsayılan olarak `%LOCALAPPDATA%\MilletKutuphane\kutuphane.db` dosyasını açar. Demo için `MILLET_KUTUPHANE_VERI_KLASORU` değişkeniyle ayrı bir klasör seçilebilir. Demoda kurgusal üye verileri kullan.
+
+## Hesap ve ödünç kuralları
+
+- İlk yönetici ataması için kurulumu yapan kişi atanacak hesabı önceden kaydeder. Aynı PowerShell oturumunda `$env:MILLET_ILK_YONETICI = 'kullaniciadi'` yazar ve uygulamayı `--gorevli-kur` ile başlatır. Uygulama belirlenen hesabın parolasını doğrular ve ilk yönetici yuvası boşsa atama yapar. Bu kısıt yerel çalıştırma ayarıdır. Ortak Windows hesabına erişebilen kişiler için işletim sistemi düzeyinde yetki sınırı sağlamaz.
+- İlk yönetici, **İşlemler → Kurtarma Kodu** ekranından mevcut parolasıyla bir kod oluşturup güvenli bir yerde saklayabilir. Kod bir kez kullanılabilir. Parola veya kurtarma kodu yenilendiğinde önceki kod geçersiz olur.
+- Üye en fazla üç açık ödünç tutabilir. İade tarihi geçmiş kitabı olan üyeye, o kitap iade edilene kadar yeni ödünç verilmez. Ödünç reddedilirse görevli ekranı nedenini gösterir (limit, gecikme, kopyanın durumu veya rezervasyon sırası).
+- Gecikmemiş bir ödüncü, kitabın rezervasyon sırası boşsa bir kez yedi gün uzatabilir.
+- Açık ödüncü olan hesap kapatılmadan önce kitaplar iade alınır. İade geçmişi bulunan hesap kapatıldığında kişisel profil kaldırılır ve ödünç geçmişi anonim kalır. Daha önce alınan yedekler o tarihteki bilgileri içerebilir.
+
+## Veritabanı
+
+- **İşlemler → Toplu Kitap Aktar** doğrudan Excel (`.xlsx`) ve UTF-8 CSV dosyalarını açar. Excel'in ilk sayfasında veya CSV'de sütun sırası `AD;YAZAR;TUR;ISBN;KITAPNO` olmalıdır. Ad ve yazar zorunludur. Kitap numarası verilirse fiziksel kopya da eklenir. Kayıt öncesinde önizleme gösterilir. Excel'deki formülleri değer olarak yapıştır ve başında sıfır olan kodları metin biçiminde gir.
+- **Raporlar** ekranı tür dağılımı, aktif okuyucular ve altı aylık ödünç grafiği gösterir. Aylık özet CSV olarak kaydedilebilir veya Windows yazıcıları üzerinden yazdırılabilir. PDF için yazıcı listesinden **Microsoft Print to PDF** seçilebilir.
+- **Kitap Detayı → Pasife Al** ekranı hasarlı ve kayıp kopyalar için açıklama alır. Kopya eklerken kitap numarası boş bırakılırsa otomatik üretilir.
+- Yönetici girişinde günün yedeği henüz yoksa yedek parolası istenir. Parola onaylanırsa veritabanının yanındaki `OtomatikYedekler` klasörüne parolalı `.mkbak` dosyası yazılır. Pencere kapatılırsa o girişte günlük yedek atlanır. Elle alınan yedekler için **İşlemler → Yedek Al** kullanılabilir.
+
+`PRAGMA user_version` ile izlenen ilk geçiş, var olan ödünç kayıtlarına uzatma sayacı ekler. SQLite bağlantıları yabancı anahtar denetimi ve beş saniyelik bekleme süresiyle açılır. Üye deposu WAL modunu etkinleştirir. Geri yüklemede dosya doğrulanır ve geçişler önce geçici kopyada çalıştırılır.
+
+```mermaid
+erDiagram
+    UYELER ||--o| UYE_PROFILLERI : profil
+    UYELER ||--o| UYE_ROLLERI : rol
+    UYELER ||--o| GOREVLI_HESABI : ilk_yonetici
+    UYELER ||--o| YONETICI_KURTARMA : kod
+    KITAPLAR ||--o{ KITAP_KOPYALARI : kopya
+    UYELER ||--o{ ODUNC_KAYITLARI : alir
+    KITAP_KOPYALARI ||--o{ ODUNC_KAYITLARI : verilir
+    UYELER ||--o{ REZERVASYONLAR : ayirtir
+    KITAPLAR ||--o{ REZERVASYONLAR : sirasi
+```
+
+- Açık ödünçler için koşullu benzersiz kopya indeksi, aynı kopyanın iki kişiye verilmesini engeller.
+- Üye ve veriliş tarihi indeksi, üyenin ödünç kayıtlarını bulur.
+- Kitap ve rezervasyon kimliği indeksi, kitabın bekleme sırasını destekler.
+
+## Test
+
+`dotnet run --project Kutuphane.Testler`
+
+Test veritabanı geçici bir klasörde oluşturulur. Testler parola değişikliğini, kurtarma kodunun tek kullanımlık olmasını, giriş sınırını, ödünç ve süre uzatma kurallarını, eski yedeğin geçişini ve anonimleştirmeyi kontrol eder.

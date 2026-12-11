@@ -1,0 +1,28 @@
+# Derleme çıktıları
+bin/
+obj/
+[Dd]ebug/
+[Rr]elease/
+*.pdb
+
+# Visual Studio ve Rider
+.vs/
+.idea/
+*.user
+*.suo
+*.rsuser
+
+# Hazır derlenmiş sürüm: kaynak koddan yeniden üretilir, GitHub Releases ile dağıtılması önerilir
+Uygulama/
+
+# Çalışma sırasında oluşan veritabanı ve yedek dosyaları
+*.db-wal
+*.db-shm
+*.db-journal
+*.mkbak
+*.backup-work
+*.restore
+OtomatikYedekler/
+
+# Örnek veritabanı demo için tutulur
+!Kaynak/Kutuphane.WinForms/OrnekVeri/kutuphane.db

@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="Kutuphane.WinForms/Kutuphane.WinForms.csproj" />
+  <Project Path="Kutuphane.Testler/Kutuphane.Testler.csproj" />
+  <Project Path="Kutuphane.Core/Kutuphane.Core.csproj" />
+  <Project Path="Kutuphane.Data/Kutuphane.Data.csproj" />
+</Solution>
+
