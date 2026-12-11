@@ -34,6 +34,7 @@ internal sealed class YonetimIslemleriPaneli : TableLayoutPanel
         if (rol == UyeRolu.Yonetici)
         {
             AracEkle("İşlem Geçmişi", () => { gecmisAcik = true; Yenile(); });
+            AracEkle("Ödünç Kuralları", OduncKurallariniDuzenle);
             AracEkle("Yedek Al", () => YedekAl());
             AracEkle("Geri Yükle", () => GeriYukle(oturumuKapat));
         }
@@ -88,6 +89,100 @@ internal sealed class YonetimIslemleriPaneli : TableLayoutPanel
         }
         catch (SqliteException) { durum.Text = "Kayıtlar okunamadı."; }
         catch (UnauthorizedAccessException ex) { durum.Text = ex.Message; }
+    }
+
+    // Kitap limiti, ödünç süresi ve uzatma süresi bu pencereden değiştirilir. Değişiklik işlem geçmişine yazılır.
+    private void OduncKurallariniDuzenle()
+    {
+        OduncAyarlari mevcut;
+        try { mevcut = depo.OduncAyarlariniGetir(); }
+        catch (SqliteException) { durum.Text = "Ödünç kuralları okunamadı."; return; }
+
+        using var pencere = new Form
+        {
+            Text = "Ödünç Kuralları", ClientSize = new Size(460, 300),
+            FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent,
+            MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false,
+            Font = Font, BackColor = PanelTasarimi.Krem
+        };
+        var alan = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(15), ColumnCount = 2 };
+        alan.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        alan.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 110));
+
+        NumericUpDown SayiAlani(string etiket, int deger, int enAz, int enCok, int satir)
+        {
+            alan.RowStyles.Add(new RowStyle(SizeType.Absolute, 50));
+            alan.Controls.Add(new Label
+            {
+                Text = etiket, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, ForeColor = PanelTasarimi.Metin
+            }, 0, satir);
+            var sayi = new NumericUpDown
+            {
+                Minimum = enAz, Maximum = enCok, Value = Math.Clamp(deger, enAz, enCok),
+                Anchor = AnchorStyles.Left | AnchorStyles.Right, AccessibleName = etiket, TextAlign = HorizontalAlignment.Right
+            };
+            alan.Controls.Add(sayi, 1, satir);
+            return sayi;
+        }
+
+        var limit = SayiAlani("Bir üyenin tutabileceği en fazla kitap", mevcut.EnFazlaAcikOdunc,
+            OduncAyarlari.LimitEnAz, OduncAyarlari.LimitEnCok, 0);
+        var oduncSuresi = SayiAlani("Ödünç süresi (gün)", mevcut.OduncSuresiGun,
+            OduncAyarlari.OduncSuresiEnAz, OduncAyarlari.OduncSuresiEnCok, 1);
+        var uzatmaSuresi = SayiAlani("Süre uzatma (gün)", mevcut.UzatmaSuresiGun,
+            OduncAyarlari.UzatmaSuresiEnAz, OduncAyarlari.UzatmaSuresiEnCok, 2);
+
+        alan.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
+        var bilgi = new Label
+        {
+            Dock = DockStyle.Fill, ForeColor = PanelTasarimi.Metin,
+            Text = "Yeni kurallar bundan sonraki işlemlere uygulanır. Açık ödünçlerin tarihleri değişmez."
+        };
+        alan.Controls.Add(bilgi, 0, 3);
+        alan.SetColumnSpan(bilgi, 2);
+
+        alan.RowStyles.Add(new RowStyle(SizeType.Absolute, 46));
+        var dugmeler = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft };
+        var kaydet = new YuvarlakDugme
+        {
+            Text = "Kaydet", Size = new Size(120, 40), BackColor = PanelTasarimi.Yesil,
+            ForeColor = Color.White, Font = PanelTasarimi.VurguluYazi
+        };
+        var varsayilan = new YuvarlakDugme
+        {
+            Text = "Varsayılana Dön", AutoSize = true, MinimumSize = new Size(140, 40), BackColor = Color.White,
+            ForeColor = PanelTasarimi.Yesil, Font = PanelTasarimi.VurguluYazi
+        };
+        varsayilan.Click += (_, _) =>
+        {
+            limit.Value = OduncAyarlari.Varsayilan.EnFazlaAcikOdunc;
+            oduncSuresi.Value = OduncAyarlari.Varsayilan.OduncSuresiGun;
+            uzatmaSuresi.Value = OduncAyarlari.Varsayilan.UzatmaSuresiGun;
+        };
+        kaydet.Click += (_, _) =>
+        {
+            var yeni = new OduncAyarlari((int)limit.Value, (int)oduncSuresi.Value, (int)uzatmaSuresi.Value);
+            try
+            {
+                depo.OduncAyarlariniKaydet(uyeId, yeni);
+                pencere.DialogResult = DialogResult.OK;
+            }
+            catch (Exception ex) when (ex is SqliteException or UnauthorizedAccessException or InvalidDataException)
+            {
+                bilgi.ForeColor = Color.Maroon;
+                bilgi.Text = ex is SqliteException ? "Kurallar kaydedilemedi. Tekrar dene." : ex.Message;
+            }
+        };
+        dugmeler.Controls.Add(kaydet);
+        dugmeler.Controls.Add(varsayilan);
+        alan.Controls.Add(dugmeler, 0, 4);
+        alan.SetColumnSpan(dugmeler, 2);
+        pencere.Controls.Add(alan);
+        pencere.AcceptButton = kaydet;
+
+        if (pencere.ShowDialog(FindForm()) == DialogResult.OK)
+            durum.Text = $"Ödünç kuralları kaydedildi: en fazla {limit.Value} kitap, " +
+                $"{oduncSuresi.Value} gün ödünç, {uzatmaSuresi.Value} gün uzatma.";
     }
 
     private void YedekAl()

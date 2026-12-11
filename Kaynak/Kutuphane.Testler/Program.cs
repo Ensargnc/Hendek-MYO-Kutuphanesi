@@ -305,6 +305,57 @@ try
     oturum = YeniOturum();
     Dogrula(oturum.GirisYap("diger", "YanlisParola1") is null && oturum.HesapKilitSonu is null,
         "Bir günden eski hatalı denemeler sayılmaz");
+
+    // Ödünç kuralları ayrı veritabanında denenir.
+    string ayarDosyasi = Path.Combine(klasor, "ayar.db");
+    var ayarHesaplari = new UyeHesaplari(new SqliteUyeDeposu(ayarDosyasi, havuzla: false));
+    var ayarDeposu = new SqliteKutuphaneDeposu(ayarDosyasi, havuzla: false);
+    Uye AyarUyesi(string ad)
+    {
+        var kayit = new UyeKaydi("Test " + ad, ad, ad + "@example.test", "05000000000", new DateOnly(2000, 1, 1), null);
+        Dogrula(ayarHesaplari.Kaydet(kayit, ilkParola, ilkParola) is null, "Ayar testi üyesi kaydedildi");
+        return ayarHesaplari.GirisYap(ad, ilkParola) ?? throw new InvalidOperationException("Test hesabı açılmadı.");
+    }
+    var ayarYoneticisi = AyarUyesi("ayaryonetici");
+    var ayarUyesi = AyarUyesi("ayaruye");
+    Dogrula(ayarDeposu.IlkGorevliyiAta(ayarYoneticisi.Id), "Ayar testi yöneticisi");
+    Dogrula(ayarDeposu.OduncAyarlariniGetir() == OduncAyarlari.Varsayilan, "Kaydedilmemiş kurallar varsayılan değerleri kullanır");
+    try
+    {
+        ayarDeposu.OduncAyarlariniKaydet(ayarUyesi.Id, new OduncAyarlari(5, 14, 7));
+        throw new InvalidOperationException("Üye ödünç kurallarını değiştirebildi.");
+    }
+    catch (UnauthorizedAccessException) { Dogrula(true, "Üye ödünç kurallarını değiştiremez"); }
+    try
+    {
+        ayarDeposu.OduncAyarlariniKaydet(ayarYoneticisi.Id, new OduncAyarlari(0, 14, 7));
+        throw new InvalidOperationException("Geçersiz kural kaydedildi.");
+    }
+    catch (InvalidDataException) { Dogrula(ayarDeposu.OduncAyarlariniGetir() == OduncAyarlari.Varsayilan, "Geçersiz kural kaydedilmez"); }
+
+    var yeniKurallar = new OduncAyarlari(2, 10, 3);
+    ayarDeposu.OduncAyarlariniKaydet(ayarYoneticisi.Id, yeniKurallar);
+    Dogrula(new SqliteKutuphaneDeposu(ayarDosyasi, havuzla: false).OduncAyarlariniGetir() == yeniKurallar,
+        "Kurallar kaydedilir ve yeniden açılışta okunur");
+    Dogrula(ayarDeposu.IslemGecmisiniGetir(ayarYoneticisi.Id).Any(i =>
+        i.Islem == "Ödünç kuralları değiştirildi" && i.Ayrinti.Contains("Kitap limiti 3 → 2")), "Kural değişikliği işlem geçmişine yazılır");
+
+    for (int i = 1; i <= 3; i++)
+    {
+        Dogrula(ayarDeposu.KitapEkle($"Ayar {i}", "Test Yazar", null), "Ayar testi kitabı");
+        int kitapId = ayarDeposu.KitaplariGetir().Single(k => k.Ad == $"Ayar {i}").Id;
+        Dogrula(ayarDeposu.KopyaEkle(kitapId, $"A-{i}"), "Ayar testi kopyası");
+    }
+    var ayarKopyalari = ayarDeposu.RaftakiKopyalar();
+    for (int i = 0; i < 2; i++)
+        Dogrula(ayarDeposu.OduncVer(ayarUyesi.Id, ayarKopyalari[i].Id, bugun, bugun.AddDays(10), ayarYoneticisi.Id) == OduncSonucu.Verildi,
+            "Yeni limit içinde ödünç verilir");
+    Dogrula(ayarDeposu.OduncVer(ayarUyesi.Id, ayarKopyalari[2].Id, bugun, bugun.AddDays(10), ayarYoneticisi.Id) == OduncSonucu.LimitDolu,
+        "Yeni kitap limiti uygulanır");
+    Dogrula(ayarDeposu.OduncSuresiniUzat(ayarUyesi.Id, "A-1", bugun) &&
+        ayarDeposu.OduncleriGetir(ayarUyesi.Id).Single(o => o.DemirbasKodu == "A-1").SonIade == bugun.AddDays(13),
+        "Yeni uzatma süresi uygulanır");
+    Dogrula(OduncSonucu.LimitDolu.Aciklama(yeniKurallar).Contains("en fazla 2 kitap"), "Limit mesajı güncel sayıyı gösterir");
 }
 finally
 {

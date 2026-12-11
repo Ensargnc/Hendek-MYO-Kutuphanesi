@@ -7,15 +7,15 @@ namespace Kutuphane.Data;
 // public diğer katmanlardan erişimi, sealed kalıtımın kapalı olduğunu belirtir. partial, bu sınıfın işlemlerini birden fazla kaynak dosyasına böler.
 public sealed partial class SqliteKutuphaneDeposu
 {
-    // Geç kalınmamış bir ödünç yalnızca bir kez ve bekleyen rezervasyon yoksa uzatılır.
+    // Geç kalınmamış bir ödünç yalnızca bir kez ve bekleyen rezervasyon yoksa uzatılır. Uzatma süresi ödünç kurallarından gelir.
     public bool OduncSuresiniUzat(int uyeId, string kitapNo, DateOnly bugun) => Yaz("""
-        UPDATE OduncKayitlari SET SonIadeTarihi = date(SonIadeTarihi, '+7 days'), UzatmaSayisi = 1
+        UPDATE OduncKayitlari SET SonIadeTarihi = date(SonIadeTarihi, '+' || $gun || ' days'), UzatmaSayisi = 1
         WHERE UyeId = $uye AND IadeTarihi IS NULL AND SonIadeTarihi >= $bugun AND UzatmaSayisi = 0
             AND KopyaId IN (
                 SELECT kk.Id FROM KitapKopyalari kk WHERE kk.DemirbasKodu = $kod
                 AND NOT EXISTS (SELECT 1 FROM Rezervasyonlar r WHERE r.KitapId = kk.KitapId)
             );
-        """, ("$uye", uyeId), ("$kod", kitapNo), ("$bugun", Iso(bugun)));
+        """, ("$uye", uyeId), ("$kod", kitapNo), ("$bugun", Iso(bugun)), ("$gun", OduncAyarlariniGetir().UzatmaSuresiGun));
 
     public bool KitapAyirt(int uyeId, int kitapId) => Yaz("""
         INSERT INTO Rezervasyonlar (KitapId, UyeId)

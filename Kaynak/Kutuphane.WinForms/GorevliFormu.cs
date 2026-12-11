@@ -421,6 +421,9 @@ internal sealed class GorevliFormu : Form
 
     private void OduncPenceresiniAc(int? uyeId = null)
     {
+        // Ödünç süresi yönetici ayarından gelir. Ayar okunamazsa önceki tarih korunur.
+        try { sonIade.Value = DateTime.Today.AddDays(depo.OduncAyarlariniGetir().OduncSuresiGun); }
+        catch (SqliteException) { }
         using var bilgi = IslemOzeti();
         void Guncelle(object? sender, EventArgs e)
         {
@@ -727,8 +730,14 @@ internal sealed class GorevliFormu : Form
         }
 
         var sonuc = OduncSonucu.Reddedildi;
-        Islem(() => (sonuc = depo.OduncVer(uye.Id, kopya.Id, bugun, tarih, gorevliId)) == OduncSonucu.Verildi,
-            OduncSonucu.Verildi.Aciklama(), () => "Ödünç verilemedi. " + sonuc.Aciklama());
+        OduncAyarlari? ayarlar = null;
+        Islem(() =>
+        {
+            sonuc = depo.OduncVer(uye.Id, kopya.Id, bugun, tarih, gorevliId);
+            if (sonuc == OduncSonucu.LimitDolu)
+                ayarlar = depo.OduncAyarlariniGetir();
+            return sonuc == OduncSonucu.Verildi;
+        }, OduncSonucu.Verildi.Aciklama(), () => "Ödünç verilemedi. " + sonuc.Aciklama(ayarlar));
     }
 
     private void IadeAl(object? sender, EventArgs e)

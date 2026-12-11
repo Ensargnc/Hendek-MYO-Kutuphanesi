@@ -274,7 +274,7 @@ internal sealed class UyeFormu : Form
                 if (depo.OduncSuresiniUzat(uye.Id, kod, DateOnly.FromDateTime(DateTime.Today)))
                 {
                     OduncleriYenile();
-                    oduncDurumu.Text = "Son iade tarihi 7 gün uzatıldı.";
+                    oduncDurumu.Text = $"Son iade tarihi {depo.OduncAyarlariniGetir().UzatmaSuresiGun} gün uzatıldı.";
                 }
                 else
                     oduncDurumu.Text = "Uzatılamadı. İade, gecikme, önceki uzatma veya bekleyen rezervasyon durumunu kontrol et.";

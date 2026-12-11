@@ -79,6 +79,10 @@ public sealed partial class SqliteKutuphaneDeposu
                 Islem TEXT NOT NULL,
                 Ayrinti TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS Ayarlar (
+                Anahtar TEXT PRIMARY KEY,
+                Deger INTEGER NOT NULL
+            );
             CREATE TRIGGER IF NOT EXISTS RezervasyonOduncleTamamla AFTER INSERT ON OduncKayitlari
             BEGIN
                 DELETE FROM Rezervasyonlar WHERE UyeId = NEW.UyeId
@@ -276,7 +280,7 @@ public sealed partial class SqliteKutuphaneDeposu
         var parametreler = new (string Ad, object? Deger)[]
         {
             ("$uye", uyeId), ("$kopya", kopyaId), ("$bugun", Iso(bugun)), ("$son", Iso(sonIade)),
-            ("$limit", OduncKurallari.EnFazlaAcikOdunc)
+            ("$limit", OduncAyarlariniGetir().EnFazlaAcikOdunc)
         };
         bool verildi = IzliYaz(gorevliId, "Ödünç verildi", """
             SELECT kk.DemirbasKodu || ' · ' || k.Ad || ' → ' || u.AdSoyad || ' (@' || u.KullaniciAdi || ')'
