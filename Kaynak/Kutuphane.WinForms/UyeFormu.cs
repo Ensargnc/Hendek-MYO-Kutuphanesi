@@ -14,7 +14,7 @@ internal sealed class UyeFormu : Form
     private static readonly CompareInfo Turkce = CultureInfo.GetCultureInfo("tr-TR").CompareInfo;
     private readonly TextBox arama = new()
     {
-        PlaceholderText = "Kitap adı, yazar veya ISBN ara",
+        PlaceholderText = "Kitap adı, yazar, yayınevi veya ISBN ara",
         AccessibleName = "Katalogda ara", Dock = DockStyle.Fill
     };
     private readonly ComboBox turFiltresi = PanelTasarimi.TurFiltresi();
@@ -24,7 +24,7 @@ internal sealed class UyeFormu : Form
     };
     private readonly Label katalogDurumu = new() { Dock = DockStyle.Fill };
     private readonly Label oduncDurumu = new() { Dock = DockStyle.Fill };
-    private readonly DataGridView katalog = PanelTasarimi.Tablo("Kitap", "Yazar", "Tür", "ISBN", "Rafta", "Toplam");
+    private readonly DataGridView katalog = PanelTasarimi.Tablo("Kitap", "Yazar", "Tür", "Yayınevi", "ISBN", "Rafta", "Toplam");
     private readonly DataGridView oduncler = PanelTasarimi.Tablo("Kitap", "Kitap No", "Veriliş", "Son iade", "Teslim", "Durum");
 
     public UyeFormu(Uye uye, SqliteKutuphaneDeposu depo, UyeHesaplari? hesaplar = null)
@@ -334,9 +334,10 @@ internal sealed class UyeFormu : Form
 
             if (metin.Length == 0 || Turkce.IndexOf(kitap.Ad, metin, CompareOptions.IgnoreCase) >= 0 ||
                 Turkce.IndexOf(kitap.Yazar, metin, CompareOptions.IgnoreCase) >= 0 ||
+                (kitap.Yayinevi is not null && Turkce.IndexOf(kitap.Yayinevi, metin, CompareOptions.IgnoreCase) >= 0) ||
                 kitap.Isbn?.Contains(metin, StringComparison.OrdinalIgnoreCase) == true)
             {
-                int satir = katalog.Rows.Add(kitap.Ad, kitap.Yazar, kitap.Tur ?? "—", kitap.Isbn ?? "—", kitap.Rafta, kitap.Toplam);
+                int satir = katalog.Rows.Add(kitap.Ad, kitap.Yazar, kitap.Tur ?? "—", kitap.Yayinevi ?? "—", kitap.Isbn ?? "—", kitap.Rafta, kitap.Toplam);
                 katalog.Rows[satir].Tag = kitap;
                 PanelTasarimi.DurumRengi(katalog.Rows[satir].Cells["Rafta"], kitap.Rafta > 0 ? "Rafta" : "Rafta yok");
             }

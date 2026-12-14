@@ -93,6 +93,7 @@ internal static class PanelTasarimi
                 "Yazar" => (145, 105),
                 "Tür" => (103, 96),
                 "ISBN" => (105, 118),
+                "Yayınevi" => (110, 90),
                 "Rafta" or "Toplam" => (55, 65),
                 "Kitap No" or "Üye" => (85, 76),
                 _ => (92, 92)

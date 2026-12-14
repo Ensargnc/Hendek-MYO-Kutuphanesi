@@ -9,6 +9,7 @@ using Microsoft.Data.Sqlite;
 // 1) Eski "demo.uyeNN" hesaplarına ad.soyad biçiminde kullanıcı adı, e-posta, telefon ve doğum tarihi verir.
 // 2) Eksik kadar kitap ve üye ekler. Var olan kayıtları silmez.
 // 3) Seçili kitapları üyelere ödünç verir. Bu kitaplar rafta kalmadığı için ayırtılabilir.
+// 4) Raporlar dolu görünsün diye son altı aya iade edilmiş ödünç geçmişi ekler (yalnızca hiç iade kaydı yoksa).
 // Tekrar çalıştırmak güvenlidir: düzeltilecek veya eklenecek bir şey yoksa hiçbir şey değişmez.
 // Kullanım: dotnet run --project Kutuphane.OrnekVeri -- Kutuphane.WinForms/OrnekVeri/kutuphane.db
 
@@ -135,14 +136,126 @@ foreach (var kitap in depo.KitaplariGetir().Where(k => OduncteKitaplar.Liste.Con
     }
 }
 
+// 5) Geçmiş ödünçler: raporların (aylık trend, en çok okunanlar, en aktif okuyucular) dolu görünmesi için
+// son altı aya iade edilmiş ödünçler eklenir. Veritabanında hiç iade edilmiş ödünç yoksa çalışır.
+int gecmisOdunc = GecmisOduncleriEkle(dosya, bugun, oduncAyarlari, rastgele);
+
 SqliteConnection.ClearAllPools();
 Console.WriteLine($"Düzeltilen: {duzeltilen.Count} demo hesap.");
-Console.WriteLine($"Eklenen: {eklenenKitap} kitap, {eklenenKopya} kopya, {eklenenUye} üye, {verilenOdunc} ödünç.");
+Console.WriteLine($"Eklenen: {eklenenKitap} kitap, {eklenenKopya} kopya, {eklenenUye} üye, {verilenOdunc} ödünç, {gecmisOdunc} geçmiş ödünç.");
 Console.WriteLine($"Rafta olmayan (ayırtılabilir) kitap: {depo.KitaplariGetir().Count(k => k.Rafta == 0 && k.Toplam > 0)}");
 Console.WriteLine($"Toplam: {depo.KitaplariGetir().Count} kitap, {depo.UyeOzetleriniGetir(bugun).Count} üye.");
 if (duzeltilen.Count > 0 || eklenenUye > 0)
     Console.WriteLine($"Üyelerin parolası: {UyeParolasi}");
 return 0;
+
+// Her kopya için zaman çizelgesi kurulur: kopya bir üyede kalır, iade edilir, bir süre rafta bekler, sonra yine verilir.
+// Böylece aynı kopya aynı anda iki kişide görünmez. Çizelge, kopyanın bugünkü açık ödüncünden (varsa) önce biter.
+// Kayıtlar geçmişe ait olduğu için kurallar bugünün durumuna göre denetlenemez; bu yüzden OduncVer yerine doğrudan yazılır.
+// İşlem geçmişine yazılmaz: oradaki zaman damgası yazıldığı an olurdu ve geçmiş tarihli ödünçlerle çelişirdi.
+static int GecmisOduncleriEkle(string dosya, DateOnly bugun, OduncAyarlari ayarlar, Random rastgele)
+{
+    using var baglanti = Baglan(dosya);
+    using var islem = baglanti.BeginTransaction();
+    using var sorgu = baglanti.CreateCommand();
+    sorgu.Transaction = islem;
+    sorgu.CommandText = "SELECT COUNT(*) FROM OduncKayitlari WHERE IadeTarihi IS NOT NULL;";
+    if (Convert.ToInt64(sorgu.ExecuteScalar()) > 0)
+        return 0;
+
+    // Ödünç alabilecek üyeler: ilk yönetici ve kapatılmış hesaplar hariç.
+    sorgu.CommandText = """
+        SELECT Id FROM Uyeler
+        WHERE Id NOT IN (SELECT UyeId FROM GorevliHesabi) AND Id NOT IN (SELECT UyeId FROM SilinenUyeKayitlari)
+        ORDER BY Id;
+        """;
+    var uyeler = new List<long>();
+    using (var sonuc = sorgu.ExecuteReader())
+        while (sonuc.Read())
+            uyeler.Add(sonuc.GetInt64(0));
+
+    // Ödünç eklemek, aynı üyenin aynı kitaptaki rezervasyonunu siler (RezervasyonOduncleTamamla tetikleyicisi).
+    // Var olan rezervasyonlar bozulmasın diye bu üye-kitap çiftleri atlanır.
+    sorgu.CommandText = "SELECT UyeId, KitapId FROM Rezervasyonlar;";
+    var rezervasyonlar = new HashSet<(long, long)>();
+    using (var sonuc = sorgu.ExecuteReader())
+        while (sonuc.Read())
+            rezervasyonlar.Add((sonuc.GetInt64(0), sonuc.GetInt64(1)));
+
+    sorgu.CommandText = """
+        SELECT kk.Id, kk.KitapId, k.Ad,
+               (SELECT o.VerilisTarihi FROM OduncKayitlari o WHERE o.KopyaId = kk.Id AND o.IadeTarihi IS NULL)
+        FROM KitapKopyalari kk JOIN Kitaplar k ON k.Id = kk.KitapId
+        WHERE kk.AktifMi = 1 ORDER BY kk.Id;
+        """;
+    var kopyalar = new List<(long Id, long KitapId, string Ad, DateOnly Bitis)>();
+    using (var sonuc = sorgu.ExecuteReader())
+        while (sonuc.Read())
+            kopyalar.Add((sonuc.GetInt64(0), sonuc.GetInt64(1), sonuc.GetString(2),
+                sonuc.IsDBNull(3) ? bugun : DateOnly.ParseExact(sonuc.GetString(3), "yyyy-MM-dd", CultureInfo.InvariantCulture)));
+
+    sorgu.CommandText = """
+        INSERT INTO OduncKayitlari (KopyaId, UyeId, VerilisTarihi, SonIadeTarihi, IadeTarihi, UzatmaSayisi)
+        VALUES ($kopya, $uye, $verilis, $son, $iade, $uzatma);
+        """;
+    string Iso(DateOnly t) => t.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+    var ilkOdunc = new Dictionary<long, DateOnly>();
+    var baslangic = bugun.AddMonths(-6);
+    int eklenen = 0;
+    foreach (var kopya in kopyalar)
+    {
+        // Popüler kitaplar rafta kısa bekler, diğerleri uzun. Böylece "en çok ödünç alınan" listesi anlamlı olur.
+        bool populer = PopulerKitaplar.Liste.Contains(kopya.Ad) || OduncteKitaplar.Liste.Contains(kopya.Ad);
+        var gun = baslangic.AddDays(rastgele.Next(0, populer ? 10 : 40));
+        while (true)
+        {
+            var verilis = gun;
+            var iade = verilis.AddDays(rastgele.Next(3, 22));
+            if (iade >= kopya.Bitis)
+                break;
+            long uye;
+            do uye = uyeler[rastgele.Next(uyeler.Count)];
+            while (rezervasyonlar.Contains((uye, kopya.KitapId)));
+
+            var sonIade = verilis.AddDays(ayarlar.OduncSuresiGun);
+            int uzatma = 0;
+            // Süresi aşılan ödünçlerin bir kısmı uzatılmış gibi kaydedilir, kalanı geç iade edilmiş olur.
+            if (iade > sonIade && rastgele.Next(2) == 0)
+            {
+                sonIade = sonIade.AddDays(ayarlar.UzatmaSuresiGun);
+                uzatma = 1;
+            }
+            sorgu.Parameters.Clear();
+            sorgu.Parameters.AddWithValue("$kopya", kopya.Id);
+            sorgu.Parameters.AddWithValue("$uye", uye);
+            sorgu.Parameters.AddWithValue("$verilis", Iso(verilis));
+            sorgu.Parameters.AddWithValue("$son", Iso(sonIade));
+            sorgu.Parameters.AddWithValue("$iade", Iso(iade));
+            sorgu.Parameters.AddWithValue("$uzatma", uzatma);
+            sorgu.ExecuteNonQuery();
+            eklenen++;
+            if (!ilkOdunc.TryGetValue(uye, out var ilk) || verilis < ilk)
+                ilkOdunc[uye] = verilis;
+            gun = iade.AddDays(populer ? rastgele.Next(1, 6) : rastgele.Next(12, 50));
+        }
+    }
+
+    // Üye, kayıt olmadan önce kitap almış görünmesin: kayıt tarihi ilk ödünçten sonraysa ilk ödünçten 1-30 gün önceye çekilir.
+    sorgu.CommandText = """
+        UPDATE UyeProfilleri SET KayitTarihi = $kayit
+        WHERE UyeId = $uye AND (KayitTarihi IS NULL OR KayitTarihi > $kayit);
+        """;
+    foreach (var (uye, ilk) in ilkOdunc)
+    {
+        var kayit = new DateTimeOffset(ilk.AddDays(-rastgele.Next(1, 31)).ToDateTime(new TimeOnly(rastgele.Next(9, 17), rastgele.Next(60))), TimeSpan.Zero);
+        sorgu.Parameters.Clear();
+        sorgu.Parameters.AddWithValue("$uye", uye);
+        sorgu.Parameters.AddWithValue("$kayit", kayit.ToString("O", CultureInfo.InvariantCulture));
+        sorgu.ExecuteNonQuery();
+    }
+    islem.Commit();
+    return eklenen;
+}
 
 // "demo.uyeNN" hesaplarına gerçekçi kimlik bilgisi verir ve parolalarını UyeParolasi yapar.
 // Tüm değişiklikler tek işlemde yazılır: yarıda kalırsa hiçbiri kaydedilmez.
@@ -256,6 +369,16 @@ static class OduncteKitaplar
         "1984", "Dune", "Harry Potter ve Felsefe Taşı", "Simyacı", "Küçük Prens", "Suç ve Ceza",
         "Tutunamayanlar", "Sefiller", "Yüzüklerin Efendisi: Yüzük Kardeşliği", "Hobbit", "Fahrenheit 451",
         "Kürk Mantolu Madonna", "Saatleri Ayarlama Enstitüsü", "Marslı", "Temiz Kod", "Sapiens",
+    ];
+}
+
+// Geçmişte sık ödünç alınmış görünecek kitaplar (ödünçteki kitaplar da popüler sayılır).
+static class PopulerKitaplar
+{
+    public static readonly HashSet<string> Liste =
+    [
+        "Jane Eyre", "Momo", "Martin Eden", "Puslu Kıtalar Atlası", "Hayvan Çiftliği", "Cesur Yeni Dünya",
+        "Otostopçunun Galaksi Rehberi", "Vakıf", "Şeker Portakalı", "Kuyucaklı Yusuf",
     ];
 }
 

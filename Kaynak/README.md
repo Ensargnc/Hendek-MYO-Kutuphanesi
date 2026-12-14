@@ -6,7 +6,11 @@ Hendek MYO Kütüphanesi, Windows Forms ve SQLite ile hazırlanmış bir kütüp
 
 - Kaynak kodu geliştirmek için `Kutuphane.WinForms.slnx` çözümünü Visual Studio'da aç. Windows masaüstü geliştirme iş yükü ve .NET 10 SDK gerekir.
 - Windows x64 için bağımsız çıktıyı almak için `dotnet publish Kutuphane.WinForms -c Release -r win-x64 --self-contained true` komutunu kullan.
-- Uygulama varsayılan olarak `%LOCALAPPDATA%\MilletKutuphane\kutuphane.db` dosyasını açar. Demo için `MILLET_KUTUPHANE_VERI_KLASORU` değişkeniyle ayrı bir klasör seçilebilir. Demoda kurgusal üye verileri kullan.
+- Uygulama açılışta veritabanını şu sırayla seçer ve bulduğu ilk yerdeki `kutuphane.db` dosyasını açar:
+  1. `MILLET_KUTUPHANE_VERI_KLASORU` ortam değişkeni ayarlıysa o klasör.
+  2. Programın yanında `OrnekVeri\kutuphane.db` varsa o dosya. Derleme bu dosyayı her zaman programın yanına koyduğu için normalde açılan veritabanı budur.
+  3. Hiçbiri yoksa `%LOCALAPPDATA%\MilletKutuphane\kutuphane.db`.
+- Program, açtığı dosyaya doğrudan yazar. Visual Studio'dan çalıştırınca bu dosya `bin\Debug\net10.0-windows\OrnekVeri\kutuphane.db`, hazır sürümde `Uygulama\OrnekVeri\kutuphane.db` olur. Kaynaktaki `Kutuphane.WinForms\OrnekVeri\kutuphane.db` daha yeniyse derleme onu `bin` klasörüne kopyalar ve programda girilen veriler silinir. Kalıcı veri için `MILLET_KUTUPHANE_VERI_KLASORU` ile ayrı bir klasör seç. Demoda kurgusal üye verileri kullan.
 
 ## Hesap ve ödünç kuralları
 
@@ -20,8 +24,9 @@ Hendek MYO Kütüphanesi, Windows Forms ve SQLite ile hazırlanmış bir kütüp
 
 ## Veritabanı
 
-- **İşlemler → Toplu Kitap Aktar** doğrudan Excel (`.xlsx`) ve UTF-8 CSV dosyalarını açar. Excel'in ilk sayfasında veya CSV'de sütun sırası `AD;YAZAR;TUR;ISBN;KITAPNO` olmalıdır. Ad ve yazar zorunludur. Kitap numarası verilirse fiziksel kopya da eklenir. Kayıt öncesinde önizleme gösterilir. Excel'deki formülleri değer olarak yapıştır ve başında sıfır olan kodları metin biçiminde gir.
+- **İşlemler → Toplu Kitap Aktar** doğrudan Excel (`.xlsx`) ve UTF-8 CSV dosyalarını açar. Excel'in ilk sayfasında veya CSV'de sütun sırası `AD;YAZAR;TUR;ISBN;KITAPNO` olmalıdır. Sona isteğe bağlı `YAYINEVI` sütunu eklenebilir; eski beş sütunlu dosyalar aynen okunur. Ad ve yazar zorunludur. Kitap numarası verilirse fiziksel kopya da eklenir. Kayıt öncesinde önizleme gösterilir. Excel'deki formülleri değer olarak yapıştır ve başında sıfır olan kodları metin biçiminde gir.
 - **Raporlar** ekranı tür dağılımı, aktif okuyucular ve altı aylık ödünç grafiği gösterir. Aylık özet CSV olarak kaydedilebilir veya Windows yazıcıları üzerinden yazdırılabilir. PDF için yazıcı listesinden **Microsoft Print to PDF** seçilebilir.
+- Kitap eklerken ve düzenlerken yayınevi isteğe bağlı olarak girilebilir. Yayınevi katalogda ayrı sütunda görünür ve aramada kullanılır. Örnek verideki kitapların yayınevi boştur, çünkü hangi baskı olduğu bilinmiyor.
 - **Kitap Detayı → Pasife Al** ekranı hasarlı ve kayıp kopyalar için açıklama alır. Kopya eklerken kitap numarası boş bırakılırsa otomatik üretilir.
 - Yönetici girişinde günün yedeği henüz yoksa yedek parolası istenir. Parola onaylanırsa veritabanının yanındaki `OtomatikYedekler` klasörüne parolalı `.mkbak` dosyası yazılır. Pencere kapatılırsa o girişte günlük yedek atlanır. Elle alınan yedekler için **İşlemler → Yedek Al** kullanılabilir.
 

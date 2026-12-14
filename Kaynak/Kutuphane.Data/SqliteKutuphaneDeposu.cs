@@ -117,11 +117,11 @@ public sealed partial class SqliteKutuphaneDeposu
         using var sorgu = baglanti.CreateCommand();
         sorgu.CommandText = """
             SELECT k.Id, k.Isbn, k.Ad, k.Yazar,
-                   COUNT(kk.Id) - COUNT(o.Id) AS Rafta, COUNT(kk.Id) AS Toplam, k.Kategori
+                   COUNT(kk.Id) - COUNT(o.Id) AS Rafta, COUNT(kk.Id) AS Toplam, k.Kategori, k.Yayinevi
             FROM Kitaplar k
             LEFT JOIN KitapKopyalari kk ON kk.KitapId = k.Id AND kk.AktifMi = 1
             LEFT JOIN OduncKayitlari o ON o.KopyaId = kk.Id AND o.IadeTarihi IS NULL
-            GROUP BY k.Id, k.Isbn, k.Ad, k.Yazar, k.Kategori
+            GROUP BY k.Id, k.Isbn, k.Ad, k.Yazar, k.Kategori, k.Yayinevi
             ORDER BY k.Ad COLLATE NOCASE, k.Id;
             """;
 
@@ -132,7 +132,8 @@ public sealed partial class SqliteKutuphaneDeposu
         {
             kitaplar.Add(new KatalogKitabi(
                 sonuc.GetInt32(0), sonuc.IsDBNull(1) ? null : sonuc.GetString(1),
-                sonuc.GetString(2), sonuc.GetString(3), sonuc.GetInt32(4), sonuc.GetInt32(5), sonuc.IsDBNull(6) ? null : sonuc.GetString(6)));
+                sonuc.GetString(2), sonuc.GetString(3), sonuc.GetInt32(4), sonuc.GetInt32(5), sonuc.IsDBNull(6) ? null : sonuc.GetString(6),
+                sonuc.IsDBNull(7) ? null : sonuc.GetString(7)));
         }
 
         return kitaplar;
@@ -204,30 +205,33 @@ public sealed partial class SqliteKutuphaneDeposu
         "SELECT EXISTS (SELECT 1 FROM GorevliHesabi WHERE UyeId=$uye);",
         sorgu => Convert.ToInt32(sorgu.ExecuteScalar()) == 1, ("$uye", uyeId));
 
-    public bool KitapEkle(string ad, string yazar, string? isbn, string? tur = null) => Yaz(
+    // Tür ve yayınevi isteğe bağlıdır. Boş veya yalnızca boşluk olan değer NULL olarak kaydedilir.
+    public bool KitapEkle(string ad, string yazar, string? isbn, string? tur = null, string? yayinevi = null) => Yaz(
         """
-        INSERT INTO Kitaplar (Ad, Yazar, Isbn, Kategori) VALUES ($ad, $yazar, $isbn, $tur)
+        INSERT INTO Kitaplar (Ad, Yazar, Isbn, Kategori, Yayinevi) VALUES ($ad, $yazar, $isbn, $tur, $yayinevi)
         ON CONFLICT(Isbn) DO NOTHING;
-        """, ("$ad", ad), ("$yazar", yazar), ("$isbn", isbn), ("$tur", string.IsNullOrWhiteSpace(tur) ? null : tur.Trim()));
+        """, ("$ad", ad), ("$yazar", yazar), ("$isbn", isbn), ("$tur", BosuNullYap(tur)), ("$yayinevi", BosuNullYap(yayinevi)));
 
     public IReadOnlyList<KitapDuzenlemeKaydi> DuzenlenecekKitaplar() => Komut(
-        "SELECT Id, Ad, Yazar, Isbn, Kategori FROM Kitaplar ORDER BY Ad, Id;", sorgu =>
+        "SELECT Id, Ad, Yazar, Isbn, Kategori, Yayinevi FROM Kitaplar ORDER BY Ad, Id;", sorgu =>
         {
             using var sonuc = sorgu.ExecuteReader();
             var kitaplar = new List<KitapDuzenlemeKaydi>();
             while (sonuc.Read())
                 kitaplar.Add(new KitapDuzenlemeKaydi(sonuc.GetInt32(0), sonuc.GetString(1),
-                    sonuc.GetString(2), sonuc.IsDBNull(3) ? null : sonuc.GetString(3), sonuc.IsDBNull(4) ? null : sonuc.GetString(4)));
+                    sonuc.GetString(2), sonuc.IsDBNull(3) ? null : sonuc.GetString(3), sonuc.IsDBNull(4) ? null : sonuc.GetString(4),
+                    sonuc.IsDBNull(5) ? null : sonuc.GetString(5)));
             return kitaplar;
         });
 
-    public bool KitapGuncelle(int id, string ad, string yazar, string? isbn, string? tur = null) => Yaz(
+    // Tüm alanlar birlikte yazılır: yayınevi boş gönderilirse kayıttaki yayınevi silinir.
+    public bool KitapGuncelle(int id, string ad, string yazar, string? isbn, string? tur, string? yayinevi) => Yaz(
         """
-        UPDATE Kitaplar SET Ad = $ad, Yazar = $yazar, Isbn = $isbn, Kategori = $tur
+        UPDATE Kitaplar SET Ad = $ad, Yazar = $yazar, Isbn = $isbn, Kategori = $tur, Yayinevi = $yayinevi
         WHERE Id = $id AND NOT EXISTS (
             SELECT 1 FROM Kitaplar WHERE Isbn = $isbn AND Id <> $id
         );
-        """, ("$id", id), ("$ad", ad), ("$yazar", yazar), ("$isbn", isbn), ("$tur", string.IsNullOrWhiteSpace(tur) ? null : tur.Trim()));
+        """, ("$id", id), ("$ad", ad), ("$yazar", yazar), ("$isbn", isbn), ("$tur", BosuNullYap(tur)), ("$yayinevi", BosuNullYap(yayinevi)));
 
     public IReadOnlyList<KopyaDurumKaydi> KopyaDurumlari(int? kitapId = null) => Komut(
         """
@@ -585,6 +589,8 @@ public sealed partial class SqliteKutuphaneDeposu
             sorgu.Parameters.AddWithValue(parametre.Ad, parametre.Deger ?? DBNull.Value);
         return calistir(sorgu);
     }
+
+    private static string? BosuNullYap(string? metin) => string.IsNullOrWhiteSpace(metin) ? null : metin.Trim();
 
     private static string Iso(DateOnly tarih) => tarih.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 

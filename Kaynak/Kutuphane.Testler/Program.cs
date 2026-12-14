@@ -161,6 +161,49 @@ try
     }
     Dogrula(KatalogAktarimi.IsbnNormalizeEt("978-0-14-103614-4") == "9780141036144" &&
         KatalogAktarimi.IsbnNormalizeEt("9780141036145") is null, "ISBN sağlama toplamı");
+
+    // Yayınevi: elle ekleme, düzenleme, CSV ve Excel aktarımı.
+    Dogrula(depo.KitapEkle("Yayınevli Kitap", "Örnek Yazar", null, null, " Can Yayınları "), "Yayınevi ile kitap eklenir");
+    var yayinevli = depo.KitaplariGetir().Single(k => k.Ad == "Yayınevli Kitap");
+    Dogrula(yayinevli.Yayinevi == "Can Yayınları" &&
+        depo.DuzenlenecekKitaplar().Single(k => k.Id == yayinevli.Id).Yayinevi == "Can Yayınları",
+        "Yayınevi katalogda ve düzenleme listesinde görünür");
+    Dogrula(depo.KitapGuncelle(yayinevli.Id, "Yayınevli Kitap", "Örnek Yazar", null, null, "YKY") &&
+        depo.KitaplariGetir().Single(k => k.Id == yayinevli.Id).Yayinevi == "YKY", "Yayınevi güncellenir");
+    Dogrula(depo.KitapGuncelle(yayinevli.Id, "Yayınevli Kitap", "Örnek Yazar", null, null, "  ") &&
+        depo.KitaplariGetir().Single(k => k.Id == yayinevli.Id).Yayinevi is null, "Boş yayınevi temizlenir");
+    string yayineviCsv = Path.Combine(klasor, "yayinevi.csv");
+    File.WriteAllText(yayineviCsv, "AD;YAZAR;TUR;ISBN;KITAPNO;YAYINEVI\nCSV Yayınevli;Örnek Yazar;;;CSV-Y1;İletişim\nCSV Yayınevsiz;Örnek Yazar;;;;\n");
+    var yayineviSatirlari = KatalogAktarimi.CsvOku(yayineviCsv);
+    Dogrula(yayineviSatirlari[0].Yayinevi == "İletişim" && yayineviSatirlari[1].Yayinevi is null,
+        "CSV isteğe bağlı YAYINEVI sütununu okur");
+    Dogrula(depo.KitaplariAktar(admin.Id, yayineviSatirlari) == (2, 1) &&
+        depo.KitaplariGetir().Single(k => k.Ad == "CSV Yayınevli").Yayinevi == "İletişim", "Aktarım yayınevini kaydeder");
+    File.WriteAllText(yayineviCsv, "AD;YAZAR;TUR;ISBN;KITAPNO;YAYINEVI\nEksik;Yazar;;;\n");
+    try
+    {
+        KatalogAktarimi.CsvOku(yayineviCsv);
+        throw new InvalidOperationException("Eksik sütunlu CSV kabul edildi.");
+    }
+    catch (InvalidDataException) { Dogrula(true, "Başlıkla uyuşmayan sütun sayısı reddedilir"); }
+    string yayineviExcel = Path.Combine(klasor, "yayinevi.xlsx");
+    File.Copy(excel, yayineviExcel);
+    using (var zip = System.IO.Compression.ZipFile.Open(yayineviExcel, System.IO.Compression.ZipArchiveMode.Update))
+    {
+        var sayfa = zip.GetEntry("xl/worksheets/sheet2.xml")!;
+        System.Xml.Linq.XDocument xml;
+        using (var akim = sayfa.Open())
+            xml = System.Xml.Linq.XDocument.Load(akim);
+        System.Xml.Linq.XElement Hucre(string adres, string metin) => new("c", new System.Xml.Linq.XAttribute("r", adres),
+            new System.Xml.Linq.XAttribute("t", "inlineStr"), new System.Xml.Linq.XElement("is", new System.Xml.Linq.XElement("t", metin)));
+        xml.Descendants("row").Single(r => (string?)r.Attribute("r") == "1").Add(Hucre("F1", "YAYINEVI"));
+        xml.Descendants("row").Single(r => (string?)r.Attribute("r") == "2").Add(Hucre("F2", "Can Yayınları"));
+        sayfa.Delete();
+        using var hedef = zip.CreateEntry("xl/worksheets/sheet2.xml").Open();
+        xml.Save(hedef);
+    }
+    Dogrula(KatalogAktarimi.ExcelOku(yayineviExcel).Kitaplar.Single().Yayinevi == "Can Yayınları" &&
+        onizleme.Kitaplar.Single().Yayinevi is null, "Excel isteğe bağlı YAYINEVI sütununu okur");
     string raporYolu = Path.Combine(klasor, "rapor.csv");
     KatalogAktarimi.RaporuCsvYaz(raporYolu, bugun, new(1, 0, [new("=1+1", "Örnek", 1)]));
     Dogrula(File.ReadAllText(raporYolu).Contains("'=1+1"), "Excel formülü metin olarak dışa aktarılır");

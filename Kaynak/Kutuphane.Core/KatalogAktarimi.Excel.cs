@@ -103,20 +103,21 @@ public static partial class KatalogAktarimi
             var kitaplar = new List<AktarilacakKitap>();
             var hatalar = new List<string>();
             bool baslikOkundu = false;
+            int sutunSayisi = 5;
             int sayac = 0;
             var veri = Oku(uri.AbsolutePath.TrimStart('/'));
             foreach (var satir in veri.Descendants().Where(e => e.Name.LocalName == "row"))
             {
                 if (++sayac > 5001)
                     throw new InvalidDataException("Tek aktarımda en fazla 5000 satır yüklenebilir.");
-                string[] alanlar = ["", "", "", "", ""];
+                string[] alanlar = ["", "", "", "", "", ""];
                 long numara = (long?)satir.Attribute("r") ?? sayac;
                 try
                 {
                     foreach (var hucre in satir.Elements().Where(e => e.Name.LocalName == "c"))
                     {
                         string adres = (string?)hucre.Attribute("r") ?? "";
-                        if (adres.Length < 2 || adres[0] is < 'A' or > 'E' || !char.IsAsciiDigit(adres[1]))
+                        if (adres.Length < 2 || adres[0] is < 'A' or > 'F' || !char.IsAsciiDigit(adres[1]))
                             continue;
                         if (hucre.Elements().Any(e => e.Name.LocalName == "f"))
                             throw new InvalidDataException($"Satır {numara}: Formülleri değer olarak yapıştır.");
@@ -132,12 +133,13 @@ public static partial class KatalogAktarimi
                     if (alanlar.All(string.IsNullOrEmpty)) continue;
                     if (!baslikOkundu)
                     {
-                        if (!alanlar.Select(a => a.ToUpperInvariant()).SequenceEqual(new[] { "AD", "YAZAR", "TUR", "ISBN", "KITAPNO" }))
-                            throw new InvalidDataException("İlk sayfanın başlık sırası AD, YAZAR, TUR, ISBN, KITAPNO olmalı.");
+                        // F sütunu boşsa eski beş sütunlu biçim, YAYINEVI ise altı sütunlu biçim kabul edilir.
+                        sutunSayisi = BaslikSutunSayisi(alanlar[5].Length == 0 ? alanlar[..5] : alanlar)
+                            ?? throw new InvalidDataException("İlk sayfanın başlık sırası AD, YAZAR, TUR, ISBN, KITAPNO olmalı. Sonuna isteğe bağlı YAYINEVI eklenebilir.");
                         baslikOkundu = true;
                     }
                     else
-                        kitaplar.Add(AktarimSatiri(alanlar, numara));
+                        kitaplar.Add(AktarimSatiri(alanlar[..sutunSayisi], numara));
                 }
                 catch (InvalidDataException ex) when (baslikOkundu) { hatalar.Add(ex.Message); }
             }

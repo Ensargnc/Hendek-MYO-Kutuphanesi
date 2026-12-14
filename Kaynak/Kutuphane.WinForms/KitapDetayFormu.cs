@@ -43,7 +43,7 @@ internal sealed class KitapDetayFormu : Form
         }, 0, 0);
         baslik.Controls.Add(new Label
         {
-            Text = string.Join(" · ", new[] { kitap.Yazar, kitap.Tur }.Where(x => !string.IsNullOrWhiteSpace(x))),
+            Text = string.Join(" · ", new[] { kitap.Yazar, kitap.Tur, kitap.Yayinevi }.Where(x => !string.IsNullOrWhiteSpace(x))),
             Dock = DockStyle.Fill, AutoEllipsis = true
         }, 0, 1);
         yerlesim.Controls.Add(baslik, 0, 0);

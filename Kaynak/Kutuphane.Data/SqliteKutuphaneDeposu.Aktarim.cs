@@ -77,8 +77,8 @@ public sealed partial class SqliteKutuphaneDeposu
                 """, ("$isbn", kitap.Isbn), ("$ad", kitap.Ad), ("$yazar", kitap.Yazar));
             if (id is null)
             {
-                id = Calistir("INSERT INTO Kitaplar (Ad,Yazar,Kategori,Isbn) VALUES ($ad,$yazar,$tur,$isbn) RETURNING Id;",
-                    ("$ad", kitap.Ad), ("$yazar", kitap.Yazar), ("$tur", kitap.Tur), ("$isbn", kitap.Isbn));
+                id = Calistir("INSERT INTO Kitaplar (Ad,Yazar,Kategori,Isbn,Yayinevi) VALUES ($ad,$yazar,$tur,$isbn,$yayinevi) RETURNING Id;",
+                    ("$ad", kitap.Ad), ("$yazar", kitap.Yazar), ("$tur", kitap.Tur), ("$isbn", kitap.Isbn), ("$yayinevi", kitap.Yayinevi));
                 eklenen++;
             }
             if (kitap.KitapNo is null)

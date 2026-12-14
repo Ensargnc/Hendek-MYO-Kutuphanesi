@@ -5,7 +5,7 @@ using Microsoft.VisualBasic.FileIO;
 namespace Kutuphane.Core;
 
 // CSV satırlarını ve ISBN değerlerini doğrular. Aynı kurallar Excel aktarımı için de kullanılır.
-public sealed record AktarilacakKitap(string Ad, string Yazar, string? Tur, string? Isbn, string? KitapNo);
+public sealed record AktarilacakKitap(string Ad, string Yazar, string? Tur, string? Isbn, string? KitapNo, string? Yayinevi = null);
 
 // public diğer projelere erişim verir. static olduğu için nesne oluşturulmaz. partial, CSV ve Excel metotlarını aynı sınıfın farklı dosyalarında tutar.
 public static partial class KatalogAktarimi
@@ -21,9 +21,8 @@ public static partial class KatalogAktarimi
         string baslik = okuyucu.ReadLine() ?? "";
         string ayirici = baslik.Contains(';') ? ";" : ",";
         okuyucu.SetDelimiters(ayirici);
-        if (!baslik.Split(ayirici).Select(h => h.Trim().Trim('"').ToUpperInvariant())
-            .SequenceEqual(new[] { "AD", "YAZAR", "TUR", "ISBN", "KITAPNO" }))
-            throw new InvalidDataException("Başlık sırası AD;YAZAR;TUR;ISBN;KITAPNO olmalı.");
+        int sutunSayisi = BaslikSutunSayisi(baslik.Split(ayirici).Select(h => h.Trim().Trim('"')).ToArray())
+            ?? throw new InvalidDataException("Başlık sırası AD;YAZAR;TUR;ISBN;KITAPNO olmalı. Sonuna isteğe bağlı YAYINEVI eklenebilir.");
 
         var kitaplar = new List<AktarilacakKitap>();
         while (!okuyucu.EndOfData)
@@ -32,6 +31,8 @@ public static partial class KatalogAktarimi
             string[] alanlar;
             try { alanlar = okuyucu.ReadFields() ?? []; }
             catch (MalformedLineException ex) { throw new InvalidDataException($"CSV satırı {satir} okunamadı.", ex); }
+            if (alanlar.Length != sutunSayisi)
+                throw new InvalidDataException($"Satır {satir}: Başlıktaki gibi {sutunSayisi} sütun gerekli.");
             kitaplar.Add(AktarimSatiri(alanlar, satir));
             if (kitaplar.Count > 5000)
                 throw new InvalidDataException("Tek aktarımda en fazla 5000 satır yüklenebilir.");
@@ -39,13 +40,28 @@ public static partial class KatalogAktarimi
         return kitaplar;
     }
 
+    // Zorunlu beş sütun ve isteğe bağlı YAYINEVI sütunu. Eski beş sütunlu dosyalar aynen okunur.
+    private static readonly string[] ZorunluBasliklar = ["AD", "YAZAR", "TUR", "ISBN", "KITAPNO"];
+
+    // Başlık geçerliyse sütun sayısını (5 veya 6), geçersizse null döndürür.
+    private static int? BaslikSutunSayisi(string[] basliklar)
+    {
+        var buyuk = basliklar.Select(b => b.Trim().ToUpperInvariant()).ToArray();
+        if (buyuk.Length == 5 && buyuk.SequenceEqual(ZorunluBasliklar))
+            return 5;
+        if (buyuk.Length == 6 && buyuk[..5].SequenceEqual(ZorunluBasliklar) && buyuk[5] == "YAYINEVI")
+            return 6;
+        return null;
+    }
+
     private static AktarilacakKitap AktarimSatiri(string[] alanlar, long satir)
     {
-            if (alanlar.Length != 5)
-                throw new InvalidDataException($"Satır {satir}: Beş sütun gerekli.");
+            if (alanlar.Length is not (5 or 6))
+                throw new InvalidDataException($"Satır {satir}: Beş veya altı sütun gerekli.");
+            string yayinevi = alanlar.Length == 6 ? alanlar[5] : "";
             if (alanlar[0].Length is 0 or > 180 || alanlar[1].Length is 0 or > 120 ||
-                alanlar[2].Length > 60 || alanlar[4].Length > 40)
-                throw new InvalidDataException($"Satır {satir}: Ad, yazar, tür veya kitap numarasını kontrol et.");
+                alanlar[2].Length > 60 || alanlar[4].Length > 40 || yayinevi.Trim().Length > 120)
+                throw new InvalidDataException($"Satır {satir}: Ad, yazar, tür, kitap numarası veya yayınevini kontrol et.");
             string? isbn = BosuNullYap(alanlar[3]);
             if (isbn is not null)
             {
@@ -53,7 +69,8 @@ public static partial class KatalogAktarimi
                 if (isbn is null)
                     throw new InvalidDataException($"Satır {satir}: ISBN sağlama toplamı hatalı.");
             }
-            return new(alanlar[0], alanlar[1], BosuNullYap(alanlar[2]), isbn, BosuNullYap(alanlar[4])?.ToUpperInvariant());
+            return new(alanlar[0], alanlar[1], BosuNullYap(alanlar[2]), isbn, BosuNullYap(alanlar[4])?.ToUpperInvariant(),
+                BosuNullYap(yayinevi));
     }
 
     public static string? IsbnNormalizeEt(string metin)

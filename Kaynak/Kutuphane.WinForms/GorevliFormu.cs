@@ -25,6 +25,8 @@ internal sealed class GorevliFormu : Form
     private readonly TextBox yazar = new() { MaxLength = 120 };
     private readonly TextBox tur = new() { MaxLength = 60 };
     private readonly TextBox duzenlenecekTur = new() { MaxLength = 60 };
+    private readonly TextBox yayinevi = new() { MaxLength = 120 };
+    private readonly TextBox duzenlenecekYayinevi = new() { MaxLength = 120 };
     private readonly TextBox isbn = new() { MaxLength = 24 };
     private readonly TextBox kod = new() { MaxLength = 40, PlaceholderText = "Boş bırakılırsa kod üretilir" };
     private readonly DateTimePicker sonIade = new() { Format = DateTimePickerFormat.Short };
@@ -36,13 +38,13 @@ internal sealed class GorevliFormu : Form
     private readonly TextBox katalogArama = new()
     {
         Dock = DockStyle.Top, BorderStyle = BorderStyle.None,
-        PlaceholderText = "Kitap adı, yazar veya ISBN ara", AccessibleName = "Katalogda ara"
+        PlaceholderText = "Kitap adı, yazar, yayınevi veya ISBN ara", AccessibleName = "Katalogda ara"
     };
     private readonly Label katalogBilgisi = new()
     {
         Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, ForeColor = PanelTasarimi.Metin
     };
-    private readonly DataGridView katalog = PanelTasarimi.Tablo("Kitap", "Yazar", "Tür", "ISBN", "Rafta", "Toplam");
+    private readonly DataGridView katalog = PanelTasarimi.Tablo("Kitap", "Yazar", "Tür", "Yayınevi", "ISBN", "Rafta", "Toplam");
     private readonly YonetimOzetiPaneli ozet;
 
     public GorevliFormu(Uye uye, SqliteKutuphaneDeposu depo, UyeRolu rol, UyeHesaplari hesaplar)
@@ -293,7 +295,8 @@ internal sealed class GorevliFormu : Form
         aramaAlani.Controls.Add(katalogArama);
         panel.Controls.Add(aramaAlani, 0, 1);
         var kitapEkle = Dugme("+ Kitap Ekle", (_, _) => IslemPenceresi("Kitap Ekle", KitapEkle, ad, null,
-            ("Kitap adı", ad), ("Yazar", yazar), ("Tür (isteğe bağlı)", tur), ("ISBN (isteğe bağlı)", isbn)));
+            ("Kitap adı", ad), ("Yazar", yazar), ("Tür (isteğe bağlı)", tur), ("Yayınevi (isteğe bağlı)", yayinevi),
+            ("ISBN (isteğe bağlı)", isbn)));
         kitapEkle.Dock = DockStyle.Fill;
         kitapEkle.Margin = new Padding(0, 4, 0, 7);
         kitapEkle.FlatAppearance.BorderColor = PanelTasarimi.Altin;
@@ -307,7 +310,8 @@ internal sealed class GorevliFormu : Form
             {
                 IslemPenceresi("Kitap Düzenle", KitapGuncelle, duzenlenecekAd,
                     () => duzenlenecekKitap.SelectedValue = id, ("Kitap", duzenlenecekKitap),
-                    ("Kitap adı", duzenlenecekAd), ("Yazar", duzenlenecekYazar), ("Tür (isteğe bağlı)", duzenlenecekTur), ("ISBN (isteğe bağlı)", duzenlenecekIsbn));
+                    ("Kitap adı", duzenlenecekAd), ("Yazar", duzenlenecekYazar), ("Tür (isteğe bağlı)", duzenlenecekTur),
+                    ("Yayınevi (isteğe bağlı)", duzenlenecekYayinevi), ("ISBN (isteğe bağlı)", duzenlenecekIsbn));
             }
         });
         var kopyaEkle = Dugme("+ Kopya Ekle", (_, _) =>
@@ -616,9 +620,9 @@ internal sealed class GorevliFormu : Form
                 Text = "Kitap Aktarımı Önizlemesi", ClientSize = new Size(790, 540),
                 StartPosition = FormStartPosition.CenterParent, BackColor = PanelTasarimi.Krem, Padding = new Padding(16)
             };
-            var tablo = PanelTasarimi.Tablo("Kitap", "Yazar", "Tür", "ISBN", "Kitap No");
+            var tablo = PanelTasarimi.Tablo("Kitap", "Yazar", "Tür", "Yayınevi", "ISBN", "Kitap No");
             foreach (var kitap in kitaplar)
-                tablo.Rows.Add(kitap.Ad, kitap.Yazar, kitap.Tur ?? "", kitap.Isbn ?? "", kitap.KitapNo ?? "");
+                tablo.Rows.Add(kitap.Ad, kitap.Yazar, kitap.Tur ?? "", kitap.Yayinevi ?? "", kitap.Isbn ?? "", kitap.KitapNo ?? "");
             var aktar = Dugme("Aktar", (_, _) => pencere.DialogResult = DialogResult.OK);
             aktar.Dock = DockStyle.Bottom;
             aktar.Enabled = kitaplar.Count > 0 && onizleme.Hatalar.Count == 0;
@@ -666,8 +670,9 @@ internal sealed class GorevliFormu : Form
             durum.Text = "ISBN sağlama toplamı hatalı. ISBN alanı boş bırakılabilir.";
             return;
         }
-        Islem(() => depo.KitapEkle(ad.Text.Trim(), yazar.Text.Trim(), gecerliIsbn, tur.Text),
-            "Kitap kataloğa eklendi.", "Bu ISBN zaten kayıtlı.", () => { ad.Clear(); yazar.Clear(); isbn.Clear(); tur.Clear(); });
+        Islem(() => depo.KitapEkle(ad.Text.Trim(), yazar.Text.Trim(), gecerliIsbn, tur.Text, yayinevi.Text),
+            "Kitap kataloğa eklendi.", "Bu ISBN zaten kayıtlı.",
+            () => { ad.Clear(); yazar.Clear(); isbn.Clear(); tur.Clear(); yayinevi.Clear(); });
     }
 
     private void KitapAlanlariniDoldur(object? sender, EventArgs e)
@@ -677,6 +682,7 @@ internal sealed class GorevliFormu : Form
         duzenlenecekYazar.Text = kitap?.Yazar ?? "";
         duzenlenecekIsbn.Text = kitap?.Isbn ?? "";
         duzenlenecekTur.Text = kitap?.Tur ?? "";
+        duzenlenecekYayinevi.Text = kitap?.Yayinevi ?? "";
     }
 
     private void KitapGuncelle(object? sender, EventArgs e)
@@ -696,7 +702,7 @@ internal sealed class GorevliFormu : Form
             return;
         }
         Islem(() => depo.KitapGuncelle(kitap.Id, duzenlenecekAd.Text.Trim(),
-                duzenlenecekYazar.Text.Trim(), gecerliIsbn, duzenlenecekTur.Text),
+                duzenlenecekYazar.Text.Trim(), gecerliIsbn, duzenlenecekTur.Text, duzenlenecekYayinevi.Text),
             "Kitap bilgileri güncellendi.", "Kitap güncellenemedi. ISBN başka bir kitapta kayıtlı olabilir.");
     }
 
@@ -828,11 +834,12 @@ internal sealed class GorevliFormu : Form
             if (arama.Length > 0 &&
                 Turkce.IndexOf(kitap.Ad, arama, CompareOptions.IgnoreCase) < 0 &&
                 Turkce.IndexOf(kitap.Yazar, arama, CompareOptions.IgnoreCase) < 0 &&
+                (kitap.Yayinevi is null || Turkce.IndexOf(kitap.Yayinevi, arama, CompareOptions.IgnoreCase) < 0) &&
                 kitap.Isbn?.Contains(arama, StringComparison.OrdinalIgnoreCase) != true)
                 continue;
 
             var satir = new DataGridViewRow { Tag = kitap.Id };
-            satir.CreateCells(katalog, kitap.Ad, kitap.Yazar, kitap.Tur ?? "—", kitap.Isbn ?? "—", kitap.Rafta, kitap.Toplam);
+            satir.CreateCells(katalog, kitap.Ad, kitap.Yazar, kitap.Tur ?? "—", kitap.Yayinevi ?? "—", kitap.Isbn ?? "—", kitap.Rafta, kitap.Toplam);
             katalog.Rows.Add(satir);
         }
 
