@@ -3,5 +3,6 @@
   <Project Path="Kutuphane.Testler/Kutuphane.Testler.csproj" />
   <Project Path="Kutuphane.Core/Kutuphane.Core.csproj" />
   <Project Path="Kutuphane.Data/Kutuphane.Data.csproj" />
+  <Project Path="Kutuphane.OrnekVeri/Kutuphane.OrnekVeri.csproj" />
 </Solution>
 

@@ -44,6 +44,14 @@ erDiagram
 - Üye ve veriliş tarihi indeksi, üyenin ödünç kayıtlarını bulur.
 - Kitap ve rezervasyon kimliği indeksi, kitabın bekleme sırasını destekler.
 
+## Örnek veri
+
+`Kutuphane.WinForms/OrnekVeri/kutuphane.db` 100 kitap ve 100 kurgusal üye içerir. Bu veriyi tamamlayan araç:
+
+`dotnet run --project Kutuphane.OrnekVeri -- Kutuphane.WinForms/OrnekVeri/kutuphane.db`
+
+Araç var olan kayıtlara dokunmaz, yalnızca 100'e tamamlayacak kadar kitap ve üye ekler. Kitaplar toplu aktarım yoluyla eklenir ve işlem geçmişine yazılır. Üyeler uygulamanın kayıt metoduyla eklenir. `demo.uye25` ve sonrasındaki üyelerin parolası `Uye12345` olur. Hedefe ulaşmış bir veritabanında tekrar çalıştırılırsa hiçbir şey eklemez.
+
 ## Test
 
 `dotnet run --project Kutuphane.Testler`
