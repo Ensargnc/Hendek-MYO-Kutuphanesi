@@ -35,6 +35,24 @@ internal static class PanelTasarimi
         filtre.SelectedIndex <= 0 || CultureInfo.GetCultureInfo("tr-TR").CompareInfo.Compare(
             filtre.SelectedItem as string, kitap.Tur, CompareOptions.IgnoreCase) == 0;
 
+    // Tabloyu toplu doldurur. Satır yüksekliği otomatik ayarlıyken her eklenen satır bütün satırları yeniden
+    // ölçtürür; yüzlerce satırda sayfa dakikalarca donar. Doldururken ölçüm kapatılır, sonunda bir kez yapılır.
+    internal static void TopluDoldur(DataGridView tablo, Action doldur)
+    {
+        var satirOlcumu = tablo.AutoSizeRowsMode;
+        tablo.SuspendLayout();
+        tablo.AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.None;
+        try
+        {
+            doldur();
+        }
+        finally
+        {
+            tablo.AutoSizeRowsMode = satirOlcumu;
+            tablo.ResumeLayout();
+        }
+    }
+
     internal static void DurumRengi(DataGridViewCell hucre, string durum)
     {
         (hucre.Style.BackColor, hucre.Style.ForeColor) = durum switch

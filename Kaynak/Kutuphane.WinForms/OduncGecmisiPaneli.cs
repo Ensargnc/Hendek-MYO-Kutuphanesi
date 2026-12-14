@@ -65,7 +65,9 @@ internal sealed class OduncGecmisiPaneli : TableLayoutPanel
         ListeyiGuncelle();
     }
 
-    private void ListeyiGuncelle()
+    private void ListeyiGuncelle() => PanelTasarimi.TopluDoldur(tablo, Doldur);
+
+    private void Doldur()
     {
         tablo.Rows.Clear();
         if (okumaHatasi)
@@ -77,6 +79,9 @@ internal sealed class OduncGecmisiPaneli : TableLayoutPanel
         string aranan = arama.Text.Trim();
         string? durumFiltresi = filtre.SelectedIndex > 0 ? filtre.SelectedItem as string : null;
         DateOnly bugun = DateOnly.FromDateTime(DateTime.Today);
+        // Satırlar önce hazırlanır, sonra tabloya tek seferde eklenir.
+        var satirlar = new List<DataGridViewRow>();
+        int durumSutunu = tablo.Columns["Durum"]!.Index;
         foreach (var kayit in kayitlar)
         {
             var odunc = kayit.Odunc;
@@ -89,11 +94,14 @@ internal sealed class OduncGecmisiPaneli : TableLayoutPanel
                 !odunc.DemirbasKodu.Contains(aranan, StringComparison.OrdinalIgnoreCase))
                 continue;
 
-            int satir = tablo.Rows.Add(odunc.Kitap, $"{kayit.AdSoyad} ({kayit.KullaniciAdi})", odunc.DemirbasKodu,
+            var satir = new DataGridViewRow();
+            satir.CreateCells(tablo, odunc.Kitap, $"{kayit.AdSoyad} ({kayit.KullaniciAdi})", odunc.DemirbasKodu,
                 odunc.Verilis.ToString("dd.MM.yyyy"), odunc.SonIade.ToString("dd.MM.yyyy"),
                 odunc.Iade?.ToString("dd.MM.yyyy") ?? "—", durum);
-            PanelTasarimi.DurumRengi(tablo.Rows[satir].Cells["Durum"], durum);
+            PanelTasarimi.DurumRengi(satir.Cells[durumSutunu], durum);
+            satirlar.Add(satir);
         }
+        tablo.Rows.AddRange(satirlar.ToArray());
 
         tablo.ClearSelection();
         ozet.Text = kayitlar.Count == 0 ? "Henüz ödünç kaydı yok."

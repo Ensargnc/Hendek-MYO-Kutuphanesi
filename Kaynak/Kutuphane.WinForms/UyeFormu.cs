@@ -323,7 +323,10 @@ internal sealed class UyeFormu : Form
         return baslik;
     }
 
-    private void KataloguGoster(IReadOnlyList<KatalogKitabi> kitaplar)
+    private void KataloguGoster(IReadOnlyList<KatalogKitabi> kitaplar) =>
+        PanelTasarimi.TopluDoldur(katalog, () => KataloguDoldur(kitaplar));
+
+    private void KataloguDoldur(IReadOnlyList<KatalogKitabi> kitaplar)
     {
         string metin = arama.Text.Trim();
         katalog.Rows.Clear();
