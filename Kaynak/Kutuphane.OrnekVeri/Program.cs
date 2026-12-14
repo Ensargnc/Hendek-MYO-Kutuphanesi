@@ -1,13 +1,20 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using Kutuphane.Core;
 using Kutuphane.Data;
 using Microsoft.Data.Sqlite;
 
-// Örnek veritabanını 100 kitap ve 100 üyeye tamamlar. Var olan kayıtlara dokunmaz, yalnızca eksik kadarını ekler.
-// Tekrar çalıştırmak güvenlidir: hedefe ulaşılmışsa hiçbir şey eklenmez.
+// Örnek veritabanını 100 kitap ve 100 üyeye tamamlar ve üyelerin gerçek kullanıcılar gibi görünmesini sağlar.
+// 1) Eski "demo.uyeNN" hesaplarına ad.soyad biçiminde kullanıcı adı, e-posta, telefon ve doğum tarihi verir.
+// 2) Eksik kadar kitap ve üye ekler. Var olan kayıtları silmez.
+// Tekrar çalıştırmak güvenlidir: düzeltilecek veya eklenecek bir şey yoksa hiçbir şey değişmez.
 // Kullanım: dotnet run --project Kutuphane.OrnekVeri -- Kutuphane.WinForms/OrnekVeri/kutuphane.db
 
 const int Hedef = 100;
 const string UyeParolasi = "Uye12345";
+// .example alan adı yalnızca örnekler için ayrılmıştır. Bu adreslere giden e-posta gerçek bir kişiye ulaşmaz.
+const string EpostaAlani = "hendekmyo.example";
 
 if (args.Length != 1 || !File.Exists(args[0]))
 {
@@ -21,6 +28,7 @@ string dosya = Path.GetFullPath(args[0]);
 var hesaplar = new UyeHesaplari(new SqliteUyeDeposu(dosya, havuzla: false));
 var depo = new SqliteKutuphaneDeposu(dosya, havuzla: false);
 var bugun = DateOnly.FromDateTime(DateTime.Today);
+var rastgele = new Random(2026);
 
 // Kitap aktarımı görevli adına yapılır ve işlem geçmişine yazılır. Bunun için ilk yönetici kullanılır.
 var uyeler = depo.UyeOzetleriniGetir(bugun);
@@ -31,7 +39,30 @@ if (yonetici is null)
     return 1;
 }
 
-// Kitaplar: katalogda olmayanlardan, 100'e tamamlayacak kadarı alınır. Her birine boş bir ORN-NN numarası verilir.
+// Kullanılan kullanıcı adları, uygulamadaki gibi büyük harfli anahtar olarak tutulur.
+var kullaniciAdlari = new HashSet<string>(StringComparer.Ordinal);
+using (var baglanti = Baglan(dosya))
+using (var sorgu = baglanti.CreateCommand())
+{
+    sorgu.CommandText = "SELECT KullaniciAnahtari FROM Uyeler;";
+    using var sonuc = sorgu.ExecuteReader();
+    while (sonuc.Read())
+        kullaniciAdlari.Add(sonuc.GetString(0));
+}
+
+// 1) Demo hesapları düzelt.
+var duzeltilen = DemoHesaplariDuzelt(dosya, yonetici.KullaniciAdi, kullaniciAdlari, rastgele);
+foreach (var kullanici in duzeltilen)
+{
+    // Parola özeti doğru mu? Uygulamanın kendi giriş metoduyla denenir.
+    if (hesaplar.GirisYap(kullanici, UyeParolasi) is null)
+    {
+        Console.Error.WriteLine($"{kullanici} yeni parolayla giriş yapamadı. Veritabanını kontrol et.");
+        return 1;
+    }
+}
+
+// 2) Kitaplar: katalogda olmayanlardan, 100'e tamamlayacak kadarı alınır. Her birine boş bir ORN-NN numarası verilir.
 var katalog = depo.KitaplariGetir();
 var varOlan = katalog.Select(k => (k.Ad.ToUpperInvariant(), k.Yazar.ToUpperInvariant())).ToHashSet();
 var kodlar = depo.KopyaDurumlari().Select(k => k.DemirbasKodu).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -49,37 +80,137 @@ foreach (var (ad, yazar, tur) in Kitaplar.Liste
 }
 var (eklenenKitap, eklenenKopya) = aktarilacak.Count == 0 ? (0, 0) : depo.KitaplariAktar(yonetici.Id, aktarilacak);
 
-// Üyeler: uygulamanın kendi kayıt metodu kullanılır. Böylece parola özeti ve doğrulama kuralları programla birebir aynıdır.
-var kullaniciAdlari = uyeler.Select(u => u.KullaniciAdi.ToUpperInvariant()).ToHashSet();
+// 3) Üyeler: uygulamanın kendi kayıt metodu kullanılır. Böylece parola özeti ve doğrulama kuralları programla birebir aynıdır.
+var mevcutAdlar = uyeler.Select(u => u.AdSoyad).ToHashSet();
 int eksikUye = Math.Max(Hedef - uyeler.Count, 0);
 int eklenenUye = 0;
-int sira = 25;
-foreach (var (adSoyad, dogum) in Uyeler.Liste)
+foreach (var (adSoyad, dogum) in Uyeler.Liste.Where(u => !mevcutAdlar.Contains(u.AdSoyad)))
 {
     if (eklenenUye == eksikUye)
         break;
-    while (kullaniciAdlari.Contains($"DEMO.UYE{sira:00}"))
-        sira++;
-    string kullanici = $"demo.uye{sira:00}";
-    kullaniciAdlari.Add(kullanici.ToUpperInvariant());
-    var kayit = new UyeKaydi(adSoyad, kullanici, $"{kullanici}@kutuphane.example",
-        $"0500000{sira:0000}", DateOnly.Parse(dogum), null);
+    string kullanici = KullaniciAdiUret(adSoyad, kullaniciAdlari);
+    var kayit = new UyeKaydi(adSoyad, kullanici, $"{kullanici}@{EpostaAlani}",
+        Telefon(rastgele), DateOnly.Parse(dogum, CultureInfo.InvariantCulture), null);
     string? hata = hesaplar.Kaydet(kayit, UyeParolasi, UyeParolasi);
     if (hata is not null)
         Console.WriteLine($"{kullanici} eklenmedi: {hata}");
     else
         eklenenUye++;
-    sira++;
 }
 if (eklenenUye < eksikUye)
     Console.WriteLine($"Uyarı: Üye listesi yetmedi, {eksikUye - eklenenUye} üye eksik kaldı.");
 
 SqliteConnection.ClearAllPools();
+Console.WriteLine($"Düzeltilen: {duzeltilen.Count} demo hesap.");
 Console.WriteLine($"Eklenen: {eklenenKitap} kitap, {eklenenKopya} kopya, {eklenenUye} üye.");
 Console.WriteLine($"Toplam: {depo.KitaplariGetir().Count} kitap, {depo.UyeOzetleriniGetir(bugun).Count} üye.");
-if (eklenenUye > 0)
-    Console.WriteLine($"Yeni üyelerin parolası: {UyeParolasi}");
+if (duzeltilen.Count > 0 || eklenenUye > 0)
+    Console.WriteLine($"Üyelerin parolası: {UyeParolasi}");
 return 0;
+
+// "demo.uyeNN" hesaplarına gerçekçi kimlik bilgisi verir ve parolalarını UyeParolasi yapar.
+// Tüm değişiklikler tek işlemde yazılır: yarıda kalırsa hiçbiri kaydedilmez.
+static List<string> DemoHesaplariDuzelt(string dosya, string yoneticiAdi, HashSet<string> kullaniciAdlari, Random rastgele)
+{
+    using var baglanti = Baglan(dosya);
+    using var islem = baglanti.BeginTransaction();
+    using var sorgu = baglanti.CreateCommand();
+    sorgu.Transaction = islem;
+    sorgu.CommandText = """
+        SELECT u.Id, u.AdSoyad, u.KullaniciAdi, p.DogumTarihi FROM Uyeler u
+        LEFT JOIN UyeProfilleri p ON p.UyeId = u.Id
+        WHERE u.KullaniciAdi LIKE 'demo.uye%'
+          AND u.Id NOT IN (SELECT UyeId FROM SilinenUyeKayitlari)
+        ORDER BY u.Id;
+        """;
+    var demolar = new List<(long Id, string AdSoyad, string Eski, string? Dogum)>();
+    using (var sonuc = sorgu.ExecuteReader())
+        while (sonuc.Read())
+            demolar.Add((sonuc.GetInt64(0), sonuc.GetString(1), sonuc.GetString(2), sonuc.IsDBNull(3) ? null : sonuc.GetString(3)));
+
+    var yeniAdlar = new List<string>();
+    foreach (var (id, adSoyad, eski, dogum) in demolar)
+    {
+        string yeni = KullaniciAdiUret(adSoyad, kullaniciAdlari);
+        string eposta = $"{yeni}@{EpostaAlani}";
+        // İlk demo hesapların hepsinde aynı doğum tarihi vardı. Yalnızca o yer tutucu değer değiştirilir.
+        string yeniDogum = dogum is null or "2000-05-10"
+            ? new DateOnly(1998, 1, 1).AddDays(rastgele.Next(365 * 9)).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+            : dogum;
+        byte[] tuz = RandomNumberGenerator.GetBytes(16);
+
+        sorgu.Parameters.Clear();
+        sorgu.Parameters.AddWithValue("$id", id);
+        sorgu.Parameters.AddWithValue("$kullanici", yeni);
+        sorgu.Parameters.AddWithValue("$anahtar", yeni.ToUpperInvariant());
+        sorgu.Parameters.AddWithValue("$tuz", tuz);
+        // UyeHesaplari ile aynı ayar: PBKDF2, SHA256, 600.000 tur, 32 bayt. Sonuç aşağıda giriş yapılarak doğrulanır.
+        sorgu.Parameters.AddWithValue("$ozet", Rfc2898DeriveBytes.Pbkdf2(UyeParolasi, tuz, 600_000, HashAlgorithmName.SHA256, 32));
+        sorgu.Parameters.AddWithValue("$eposta", eposta);
+        sorgu.Parameters.AddWithValue("$epostaAnahtari", eposta.ToUpperInvariant());
+        sorgu.Parameters.AddWithValue("$telefon", Telefon(rastgele));
+        sorgu.Parameters.AddWithValue("$dogum", yeniDogum);
+        sorgu.Parameters.AddWithValue("$eskiEtiket", $"(@{eski})");
+        sorgu.Parameters.AddWithValue("$yeniEtiket", $"(@{yeni})");
+        sorgu.CommandText = """
+            UPDATE Uyeler SET KullaniciAdi = $kullanici, KullaniciAnahtari = $anahtar,
+                Tuz = $tuz, ParolaOzeti = $ozet, TurSayisi = 600000
+            WHERE Id = $id;
+            UPDATE UyeProfilleri SET Eposta = $eposta, EpostaAnahtari = $epostaAnahtari,
+                Telefon = $telefon, DogumTarihi = $dogum
+            WHERE UyeId = $id;
+            UPDATE IslemGecmisi SET Gorevli = replace(Gorevli, $eskiEtiket, $yeniEtiket),
+                Ayrinti = replace(Ayrinti, $eskiEtiket, $yeniEtiket)
+            WHERE instr(Gorevli, $eskiEtiket) > 0 OR instr(Ayrinti, $eskiEtiket) > 0;
+            """;
+        sorgu.ExecuteNonQuery();
+        yeniAdlar.Add(yeni);
+    }
+
+    // Eski işlem kayıtlarında yönetici "@demo.admin" olarak geçiyordu. Gerçek kullanıcı adıyla eşitlenir.
+    // Böylece üye silinirken yapılan ad gizleme bu kayıtlarda da çalışır.
+    sorgu.Parameters.Clear();
+    sorgu.Parameters.AddWithValue("$yeniEtiket", $"(@{yoneticiAdi})");
+    sorgu.CommandText = """
+        UPDATE IslemGecmisi SET Gorevli = replace(Gorevli, '(@demo.admin)', $yeniEtiket),
+            Ayrinti = replace(Ayrinti, '(@demo.admin)', $yeniEtiket)
+        WHERE instr(Gorevli, '(@demo.admin)') > 0 OR instr(Ayrinti, '(@demo.admin)') > 0;
+        UPDATE UyeProfilleri SET Eposta = 'kutuphane@' || $alan, EpostaAnahtari = upper('kutuphane@' || $alan)
+        WHERE Eposta = 'demo.admin@kutuphane.example';
+        """;
+    sorgu.Parameters.AddWithValue("$alan", EpostaAlani);
+    sorgu.ExecuteNonQuery();
+    islem.Commit();
+    return yeniAdlar;
+}
+
+// "Aylin Koru" → "aylin.koru". Türkçe harfler İngilizce karşılığına çevrilir. Aynı ad varsa sonuna sayı eklenir.
+static string KullaniciAdiUret(string adSoyad, HashSet<string> kullanilan)
+{
+    var harfler = adSoyad.Trim().ToLower(new CultureInfo("tr-TR")).Select(c => c switch
+    {
+        'ç' => 'c', 'ğ' => 'g', 'ı' => 'i', 'ö' => 'o', 'ş' => 's', 'ü' => 'u', 'â' => 'a', 'î' => 'i', 'û' => 'u',
+        ' ' => '.',
+        _ => c
+    }).Where(c => c is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '.');
+    string temel = new(harfler.ToArray());
+    string aday = temel;
+    for (int ek = 2; !kullanilan.Add(aday.ToUpperInvariant()); ek++)
+        aday = temel + ek;
+    return aday;
+}
+
+// Kurgusal telefon: 0500 ile başlar, kalan haneler rastgele.
+static string Telefon(Random rastgele) =>
+    $"0500 {rastgele.Next(100, 1000)} {rastgele.Next(10, 100)} {rastgele.Next(10, 100)}";
+
+static SqliteConnection Baglan(string dosya)
+{
+    var baglanti = new SqliteConnection(new SqliteConnectionStringBuilder
+        { DataSource = dosya, ForeignKeys = true, DefaultTimeout = 5, Pooling = false }.ToString());
+    baglanti.Open();
+    return baglanti;
+}
 
 // Eklenecek kitaplar. Gerçek eserler, ISBN bilinçli olarak boş bırakıldı.
 static class Kitaplar
@@ -163,7 +294,7 @@ static class Kitaplar
     ];
 }
 
-// Eklenecek kurgusal üyeler: ad soyad ve doğum tarihi. Kullanıcı adı, e-posta ve telefon sırayla üretilir.
+// Eklenecek kurgusal üyeler: ad soyad ve doğum tarihi. Kullanıcı adı ve e-posta addan üretilir, telefon rastgeledir.
 static class Uyeler
 {
     public static readonly (string AdSoyad, string Dogum)[] Liste =

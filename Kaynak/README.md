@@ -50,7 +50,14 @@ erDiagram
 
 `dotnet run --project Kutuphane.OrnekVeri -- Kutuphane.WinForms/OrnekVeri/kutuphane.db`
 
-Araç var olan kayıtlara dokunmaz, yalnızca 100'e tamamlayacak kadar kitap ve üye ekler. Kitaplar toplu aktarım yoluyla eklenir ve işlem geçmişine yazılır. Üyeler uygulamanın kayıt metoduyla eklenir. `demo.uye25` ve sonrasındaki üyelerin parolası `Uye12345` olur. Hedefe ulaşmış bir veritabanında tekrar çalıştırılırsa hiçbir şey eklemez.
+Araç var olan kayıtları silmez, yalnızca 100'e tamamlayacak kadar kitap ve üye ekler. Kitaplar toplu aktarım yoluyla eklenir ve işlem geçmişine yazılır. Üyeler uygulamanın kayıt metoduyla eklenir.
+
+- Kullanıcı adları ad soyaddan üretilir (`Aylin Koru` → `aylin.koru`). Aynı ad varsa sonuna sayı eklenir.
+- E-postalar `@hendekmyo.example` alan adını kullanır. `.example` yalnızca örnekler için ayrılmıştır, bu adreslere giden e-posta gerçek bir kişiye ulaşmaz. Telefonlar `0500` ile başlayan kurgusal numaralardır.
+- Eski sürümlerden kalan `demo.uyeNN` hesapları aynı biçime çevrilir. İşlem geçmişindeki adlar da güncellenir.
+- Tüm örnek üyelerin parolası `Uye12345` olur.
+
+Düzeltilecek veya eklenecek bir şey yoksa tekrar çalıştırmak hiçbir şeyi değiştirmez.
 
 ## Test
 

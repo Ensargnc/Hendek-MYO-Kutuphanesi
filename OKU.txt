@@ -1,6 +1,6 @@
 Windows x64: Uygulama klasöründeki Kutuphane.WinForms.exe dosyasını aç.
 Visual Studio: Kaynak klasöründeki Kutuphane.WinForms.slnx dosyasını aç. .NET 10 SDK ve Windows masaüstü geliştirme gerekir.
 Her ikisinde Yönetici Girişi: admin / root (örnek hesap).
-Örnek veride 100 kitap ve 100 üye vardır. demo.uye25 ile demo.uye99 arasındaki üyelerin parolası: Uye12345
+Örnek veride 100 kitap ve 100 üye vardır. Üye kullanıcı adları ad.soyad biçimindedir (örnek: aylin.koru), hepsinin parolası: Uye12345
 İki başlangıç yolu aynı örnek kayıtlarla başlar. Çalışırken her biri kendi veritabanı kopyasına yazar.
 Taşırken tüm klasörü taşı. ZIP içinden EXE'yi doğrudan çalıştırma.
