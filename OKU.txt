@@ -4,3 +4,4 @@ Her ikisinde Yönetici Girişi: admin / root (örnek hesap).
 Örnek veride 100 kitap ve 100 üye vardır. Üye kullanıcı adları ad.soyad biçimindedir (örnek: aylin.koru), hepsinin parolası: Uye12345
 İki başlangıç yolu aynı örnek kayıtlarla başlar. Çalışırken her biri kendi veritabanı kopyasına yazar.
 Taşırken tüm klasörü taşı. ZIP içinden EXE'yi doğrudan çalıştırma.
+20 kitabın rafta kopyası yoktur (ödünçte), üye girişinde bu kitaplar ayırtılabilir.

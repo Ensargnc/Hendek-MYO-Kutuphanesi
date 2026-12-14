@@ -56,6 +56,7 @@ Araç var olan kayıtları silmez, yalnızca 100'e tamamlayacak kadar kitap ve �
 - E-postalar `@hendekmyo.example` alan adını kullanır. `.example` yalnızca örnekler için ayrılmıştır, bu adreslere giden e-posta gerçek bir kişiye ulaşmaz. Telefonlar `0500` ile başlayan kurgusal numaralardır.
 - Eski sürümlerden kalan `demo.uyeNN` hesapları aynı biçime çevrilir. İşlem geçmişindeki adlar da güncellenir.
 - Tüm örnek üyelerin parolası `Uye12345` olur.
+- Seçili 16 kitap (1984, Dune, Hobbit gibi) farklı üyelere ödünç verilir. Kitabın tek kopyası ödünçte olduğu için rafta 0 görünür ve diğer üyeler **Kitabı Ayırt** ile sıraya girebilir. Ödünçler son 10 gün içinde verilmiş görünür ve ödünç süresi kuralına göre iade tarihi alır. Gerçek tarih ilerledikçe gecikmiş görünmeye başlarlar.
 
 Düzeltilecek veya eklenecek bir şey yoksa tekrar çalıştırmak hiçbir şeyi değiştirmez.
 

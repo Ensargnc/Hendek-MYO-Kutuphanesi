@@ -8,6 +8,7 @@ using Microsoft.Data.Sqlite;
 // Örnek veritabanını 100 kitap ve 100 üyeye tamamlar ve üyelerin gerçek kullanıcılar gibi görünmesini sağlar.
 // 1) Eski "demo.uyeNN" hesaplarına ad.soyad biçiminde kullanıcı adı, e-posta, telefon ve doğum tarihi verir.
 // 2) Eksik kadar kitap ve üye ekler. Var olan kayıtları silmez.
+// 3) Seçili kitapları üyelere ödünç verir. Bu kitaplar rafta kalmadığı için ayırtılabilir.
 // Tekrar çalıştırmak güvenlidir: düzeltilecek veya eklenecek bir şey yoksa hiçbir şey değişmez.
 // Kullanım: dotnet run --project Kutuphane.OrnekVeri -- Kutuphane.WinForms/OrnekVeri/kutuphane.db
 
@@ -100,9 +101,44 @@ foreach (var (adSoyad, dogum) in Uyeler.Liste.Where(u => !mevcutAdlar.Contains(u
 if (eklenenUye < eksikUye)
     Console.WriteLine($"Uyarı: Üye listesi yetmedi, {eksikUye - eklenenUye} üye eksik kaldı.");
 
+// 4) Ödünçteki kitaplar: listedeki kitapların raftaki kopyaları üyelere ödünç verilir. Böylece Rafta 0 olur ve
+// diğer üyeler bu kitapları ayırtabilir. Ödünç, uygulamanın kendi OduncVer metoduyla verilir; limit, gecikme ve
+// rezervasyon kuralları aynen uygulanır ve işlem geçmişine yazılır.
+// Her kitap, açık ödüncü olmayan farklı bir üyeye gider. Veriliş tarihi son 10 gün içindedir, son iade tarihi
+// ödünç süresi kuralından hesaplanır. Bu yüzden ödünçler bugün gecikmiş değildir; zaman geçtikçe gecikmiş görünürler.
+var oduncAyarlari = depo.OduncAyarlariniGetir();
+var bosUyeler = depo.UyeOzetleriniGetir(bugun)
+    .Where(u => u.Rol == UyeRolu.Uye && !u.IlkYonetici && u.AcikOdunc == 0)
+    .OrderBy(_ => rastgele.Next())
+    .ToList();
+int verilenOdunc = 0;
+foreach (var kitap in depo.KitaplariGetir().Where(k => OduncteKitaplar.Liste.Contains(k.Ad) && k.Rafta > 0))
+{
+    foreach (var kopya in depo.KopyaDurumlari(kitap.Id).Where(k => k.Aktif && !k.Oduncte))
+    {
+        if (bosUyeler.Count == 0)
+        {
+            Console.WriteLine("Uyarı: Ödünç verilecek boş üye kalmadı.");
+            break;
+        }
+        var alan = bosUyeler[^1];
+        bosUyeler.RemoveAt(bosUyeler.Count - 1);
+        var verilis = bugun.AddDays(-rastgele.Next(1, 11));
+        var sonIade = verilis.AddDays(oduncAyarlari.OduncSuresiGun);
+        if (sonIade < bugun.AddDays(3))
+            sonIade = bugun.AddDays(3);
+        var sonuc = depo.OduncVer(alan.Id, kopya.Id, verilis, sonIade, yonetici.Id);
+        if (sonuc == OduncSonucu.Verildi)
+            verilenOdunc++;
+        else
+            Console.WriteLine($"{kopya.DemirbasKodu} ödünç verilemedi: {sonuc.Aciklama(oduncAyarlari)}");
+    }
+}
+
 SqliteConnection.ClearAllPools();
 Console.WriteLine($"Düzeltilen: {duzeltilen.Count} demo hesap.");
-Console.WriteLine($"Eklenen: {eklenenKitap} kitap, {eklenenKopya} kopya, {eklenenUye} üye.");
+Console.WriteLine($"Eklenen: {eklenenKitap} kitap, {eklenenKopya} kopya, {eklenenUye} üye, {verilenOdunc} ödünç.");
+Console.WriteLine($"Rafta olmayan (ayırtılabilir) kitap: {depo.KitaplariGetir().Count(k => k.Rafta == 0 && k.Toplam > 0)}");
 Console.WriteLine($"Toplam: {depo.KitaplariGetir().Count} kitap, {depo.UyeOzetleriniGetir(bugun).Count} üye.");
 if (duzeltilen.Count > 0 || eklenenUye > 0)
     Console.WriteLine($"Üyelerin parolası: {UyeParolasi}");
@@ -210,6 +246,17 @@ static SqliteConnection Baglan(string dosya)
         { DataSource = dosya, ForeignKeys = true, DefaultTimeout = 5, Pooling = false }.ToString());
     baglanti.Open();
     return baglanti;
+}
+
+// Ödünç verilerek rafta 0'a düşürülecek kitaplar. Adı katalogdakiyle birebir aynı olmalı.
+static class OduncteKitaplar
+{
+    public static readonly HashSet<string> Liste =
+    [
+        "1984", "Dune", "Harry Potter ve Felsefe Taşı", "Simyacı", "Küçük Prens", "Suç ve Ceza",
+        "Tutunamayanlar", "Sefiller", "Yüzüklerin Efendisi: Yüzük Kardeşliği", "Hobbit", "Fahrenheit 451",
+        "Kürk Mantolu Madonna", "Saatleri Ayarlama Enstitüsü", "Marslı", "Temiz Kod", "Sapiens",
+    ];
 }
 
 // Eklenecek kitaplar. Gerçek eserler, ISBN bilinçli olarak boş bırakıldı.
