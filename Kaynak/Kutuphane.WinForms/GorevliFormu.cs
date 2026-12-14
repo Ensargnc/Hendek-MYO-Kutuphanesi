@@ -309,7 +309,14 @@ internal sealed class GorevliFormu : Form
             if (katalog.CurrentRow?.Tag is int id)
             {
                 IslemPenceresi("Kitap Düzenle", KitapGuncelle, duzenlenecekAd,
-                    () => duzenlenecekKitap.SelectedValue = id, ("Kitap", duzenlenecekKitap),
+                    () =>
+                    {
+                        // Seçim kutusu pencereye eklenince listenin ilk kitabını olay tetiklemeden seçer.
+                        // Seçilen kitap zaten oysa SelectedValue değişmez ve alanlar dolmaz. Ayrıca önceki
+                        // pencerede yazılıp vazgeçilen metin kalabilir. Bu yüzden alanlar her açılışta doldurulur.
+                        duzenlenecekKitap.SelectedValue = id;
+                        KitapAlanlariniDoldur(null, EventArgs.Empty);
+                    }, ("Kitap", duzenlenecekKitap),
                     ("Kitap adı", duzenlenecekAd), ("Yazar", duzenlenecekYazar), ("Tür (isteğe bağlı)", duzenlenecekTur),
                     ("Yayınevi (isteğe bağlı)", duzenlenecekYayinevi), ("ISBN (isteğe bağlı)", duzenlenecekIsbn));
             }
